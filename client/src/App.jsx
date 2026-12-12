@@ -1,0 +1,43 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Navbar } from './components/Navbar.jsx';
+import { ProtectedRoute } from './components/ProtectedRoute.jsx';
+import { AuthProvider } from './features/auth/AuthContext.jsx';
+import { LoginPage } from './features/auth/LoginPage.jsx';
+import { RegisterPage } from './features/auth/RegisterPage.jsx';
+import { GroupsPage } from './features/groups/GroupsPage.jsx';
+import { GroupDetailPage } from './features/groups/GroupDetailPage.jsx';
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <div className="app-shell">
+          <Navbar />
+          <main className="container">
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+              <Route
+                path="/groups"
+                element={
+                  <ProtectedRoute>
+                    <GroupsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/groups/:groupId"
+                element={
+                  <ProtectedRoute>
+                    <GroupDetailPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="*" element={<Navigate to="/groups" replace />} />
+            </Routes>
+          </main>
+        </div>
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}

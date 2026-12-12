@@ -1,0 +1,23 @@
+import { apiFetch } from '../../api/client.js';
+
+export function registerUser({ name, email, password }) {
+  return apiFetch('/api/auth/register', {
+    method: 'POST',
+    body: { name, email, password },
+  });
+}
+
+export function loginUser({ email, password }) {
+  return apiFetch('/api/auth/login', {
+    method: 'POST',
+    body: { email, password },
+  });
+}
+
+export function logoutUser() {
+  return apiFetch('/api/auth/logout', { method: 'POST' });
+}
+
+export function fetchCurrentUser() {
+  return apiFetch('/api/auth/me');
+}

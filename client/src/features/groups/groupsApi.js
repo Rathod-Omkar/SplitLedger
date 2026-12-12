@@ -1,0 +1,23 @@
+import { apiFetch } from '../../api/client.js';
+
+export function fetchGroups() {
+  return apiFetch('/api/groups');
+}
+
+export function createGroup(name) {
+  return apiFetch('/api/groups', {
+    method: 'POST',
+    body: { name },
+  });
+}
+
+export function fetchGroupDetails(groupId) {
+  return apiFetch(`/api/groups/${groupId}`);
+}
+
+export function addGroupMember(groupId, email) {
+  return apiFetch(`/api/groups/${groupId}/members`, {
+    method: 'POST',
+    body: { email },
+  });
+}
