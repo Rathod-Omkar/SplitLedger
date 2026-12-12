@@ -8,6 +8,10 @@ export function fetchSimplifiedDebts(groupId) {
   return apiFetch(`/api/groups/${groupId}/simplified-debts`);
 }
 
+export function fetchPairwiseDebts(groupId) {
+  return apiFetch(`/api/groups/${groupId}/pairwise-debts`);
+}
+
 export function fetchGroupSettlements(groupId) {
   return apiFetch(`/api/groups/${groupId}/settlements`);
 }

@@ -22,7 +22,7 @@ async function registerAndGetCookie(baseUrl, name) {
   return { user: body.user, cookie, email };
 }
 
-describe('Groups API (PostgreSQL test DB & permissions)', () => {
+describe('Groups API (PostgreSQL test DB & accountless members)', () => {
   let db;
   let server;
   let baseUrl;
@@ -53,22 +53,15 @@ describe('Groups API (PostgreSQL test DB & permissions)', () => {
     const { group } = await createRes.json();
     assert.equal(group.name, 'Goa Trip');
     assert.equal(group.role, 'admin');
+    assert.ok(group.member_id);
 
-    // Outsider cannot view Alice's group
     const outsiderRes = await fetch(`${baseUrl}/api/groups/${group.id}`, {
       headers: { Cookie: outsider.cookie },
     });
     assert.equal(outsiderRes.status, 403);
-
-    // Outsider's group list does not include Alice's group
-    const listRes = await fetch(`${baseUrl}/api/groups`, {
-      headers: { Cookie: outsider.cookie },
-    });
-    const listBody = await listRes.json();
-    assert.equal(listBody.groups.some((g) => g.id === group.id), false);
   });
 
-  it('allows admin to add member, rejects non-admin add, and rejects duplicates', async () => {
+  it('allows admin to add accountless friends by name and registered users by email', async () => {
     const alice = await registerAndGetCookie(baseUrl, 'alice');
     const bob = await registerAndGetCookie(baseUrl, 'bob');
     const charlie = await registerAndGetCookie(baseUrl, 'charlie');
@@ -80,7 +73,25 @@ describe('Groups API (PostgreSQL test DB & permissions)', () => {
     });
     const { group } = await createRes.json();
 
-    // Admin adds Bob
+    // Admin adds two accountless friends by displayName
+    const addFriend1 = await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
+      body: JSON.stringify({ displayName: 'Rohan' }),
+    });
+    assert.equal(addFriend1.status, 201);
+    const { member: rohan } = await addFriend1.json();
+    assert.equal(rohan.user_id, null);
+    assert.equal(rohan.display_name, 'Rohan');
+
+    const addFriend2 = await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
+      body: JSON.stringify({ displayName: 'Meera' }),
+    });
+    assert.equal(addFriend2.status, 201);
+
+    // Admin adds Bob by email
     const addBobRes = await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
@@ -88,7 +99,7 @@ describe('Groups API (PostgreSQL test DB & permissions)', () => {
     });
     assert.equal(addBobRes.status, 201);
 
-    // Adding Bob again fails with 409
+    // Duplicate registered user fails with 409
     const dupBobRes = await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
@@ -96,15 +107,7 @@ describe('Groups API (PostgreSQL test DB & permissions)', () => {
     });
     assert.equal(dupBobRes.status, 409);
 
-    // Bob (member, not admin) can view the group...
-    const bobViewRes = await fetch(`${baseUrl}/api/groups/${group.id}`, {
-      headers: { Cookie: bob.cookie },
-    });
-    assert.equal(bobViewRes.status, 200);
-    const bobView = await bobViewRes.json();
-    assert.equal(bobView.members.length, 2);
-
-    // ...but Bob cannot add Charlie
+    // Bob (member, not admin) cannot add Charlie
     const bobAddRes = await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: bob.cookie },

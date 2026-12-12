@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { createGroupSettlement } from './settlementsApi.js';
 
-export function SettleUpForm({ groupId, members, currentUserId, onSettled }) {
-  const [fromUserId, setFromUserId] = useState(String(currentUserId));
-  const [toUserId, setToUserId] = useState(() => {
-    const other = members.find((m) => String(m.id) !== String(currentUserId));
-    return other ? String(other.id) : String(currentUserId);
+export function SettleUpForm({ groupId, members, currentMemberId, onSettled }) {
+  const [fromMemberId, setFromMemberId] = useState(String(currentMemberId));
+  const [toMemberId, setToMemberId] = useState(() => {
+    const other = members.find((m) => String(m.id) !== String(currentMemberId));
+    return other ? String(other.id) : String(currentMemberId);
   });
   const [amountRupees, setAmountRupees] = useState('');
   const [error, setError] = useState('');
@@ -25,7 +25,7 @@ export function SettleUpForm({ groupId, members, currentUserId, onSettled }) {
       setError('Enter a valid positive amount');
       return;
     }
-    if (fromUserId === toUserId) {
+    if (fromMemberId === toMemberId) {
       setError('Payer and receiver must be different');
       return;
     }
@@ -33,8 +33,8 @@ export function SettleUpForm({ groupId, members, currentUserId, onSettled }) {
     setSubmitting(true);
     try {
       await createGroupSettlement(groupId, {
-        fromUserId,
-        toUserId,
+        fromMemberId,
+        toMemberId,
         amountPaise,
         idempotencyKey: crypto.randomUUID(),
       });
@@ -57,8 +57,8 @@ export function SettleUpForm({ groupId, members, currentUserId, onSettled }) {
           <label htmlFor="settle-from">Paid by</label>
           <select
             id="settle-from"
-            value={fromUserId}
-            onChange={(e) => setFromUserId(e.target.value)}
+            value={fromMemberId}
+            onChange={(e) => setFromMemberId(e.target.value)}
             style={{
               padding: '0.6rem 0.75rem',
               border: '1px solid var(--border)',
@@ -68,7 +68,7 @@ export function SettleUpForm({ groupId, members, currentUserId, onSettled }) {
           >
             {members.map((m) => (
               <option key={m.id} value={String(m.id)}>
-                {m.name}
+                {m.display_name}
               </option>
             ))}
           </select>
@@ -78,8 +78,8 @@ export function SettleUpForm({ groupId, members, currentUserId, onSettled }) {
           <label htmlFor="settle-to">Paid to</label>
           <select
             id="settle-to"
-            value={toUserId}
-            onChange={(e) => setToUserId(e.target.value)}
+            value={toMemberId}
+            onChange={(e) => setToMemberId(e.target.value)}
             style={{
               padding: '0.6rem 0.75rem',
               border: '1px solid var(--border)',
@@ -89,7 +89,7 @@ export function SettleUpForm({ groupId, members, currentUserId, onSettled }) {
           >
             {members.map((m) => (
               <option key={m.id} value={String(m.id)}>
-                {m.name}
+                {m.display_name}
               </option>
             ))}
           </select>

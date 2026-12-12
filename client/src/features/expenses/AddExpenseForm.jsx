@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createGroupExpense } from './expensesApi.js';
 
 function rupeesToPaise(value) {
@@ -7,24 +7,28 @@ function rupeesToPaise(value) {
   return Math.round(num * 100);
 }
 
-function splitEqually(totalPaise, userIds) {
-  const base = Math.floor(totalPaise / userIds.length);
-  const rem = totalPaise % userIds.length;
-  return userIds.map((userId, idx) => ({
-    userId,
+function splitEqually(totalPaise, memberIds) {
+  const base = Math.floor(totalPaise / memberIds.length);
+  const rem = totalPaise % memberIds.length;
+  return memberIds.map((memberId, idx) => ({
+    memberId,
     sharePaise: base + (idx < rem ? 1 : 0),
   }));
 }
 
-export function AddExpenseForm({ groupId, members, currentUserId, onExpenseAdded }) {
+export function AddExpenseForm({ groupId, members, currentMemberId, onExpenseAdded, onBack }) {
   const [description, setDescription] = useState('');
   const [amountRupees, setAmountRupees] = useState('');
-  const [paidBy, setPaidBy] = useState(String(currentUserId));
+  const [paidByMemberId, setPaidByMemberId] = useState(String(currentMemberId));
   const [splitMode, setSplitMode] = useState('equal');
   const [selectedIds, setSelectedIds] = useState(() => members.map((m) => String(m.id)));
   const [exactRupees, setExactRupees] = useState({});
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setSelectedIds(members.map((m) => String(m.id)));
+  }, [members]);
 
   function toggleMember(id) {
     setSelectedIds((prev) =>
@@ -52,7 +56,7 @@ export function AddExpenseForm({ groupId, members, currentUserId, onExpenseAdded
     } else {
       splits = members
         .map((m) => ({
-          userId: String(m.id),
+          memberId: String(m.id),
           sharePaise: Math.round(Number(exactRupees[m.id] || 0) * 100),
         }))
         .filter((s) => s.sharePaise >= 0);
@@ -72,7 +76,7 @@ export function AddExpenseForm({ groupId, members, currentUserId, onExpenseAdded
       const data = await createGroupExpense(groupId, {
         description,
         totalPaise,
-        paidBy,
+        paidByMemberId,
         splits,
         idempotencyKey,
       });
@@ -89,123 +93,119 @@ export function AddExpenseForm({ groupId, members, currentUserId, onExpenseAdded
 
   return (
     <form onSubmit={handleSubmit}>
-      <h2 style={{ marginTop: 0 }}>Add expense</h2>
+      <div className="tabs">
+        <button
+          type="button"
+          className={`tab-btn ${splitMode === 'equal' ? 'active' : ''}`}
+          onClick={() => setSplitMode('equal')}
+        >
+          Simple Input
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${splitMode === 'exact' ? 'active' : ''}`}
+          onClick={() => setSplitMode('exact')}
+        >
+          Exact Amounts
+        </button>
+      </div>
+
       {error && <div className="error-banner">{error}</div>}
 
       <div className="form-group">
-        <label htmlFor="exp-desc">Description</label>
+        <label htmlFor="exp-paid-by">Paid by</label>
+        <select
+          id="exp-paid-by"
+          value={paidByMemberId}
+          onChange={(e) => setPaidByMemberId(e.target.value)}
+        >
+          {members.map((m) => (
+            <option key={m.id} value={String(m.id)}>
+              {m.display_name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="form-group">
+        <label htmlFor="exp-desc">Item name</label>
         <input
           id="exp-desc"
           type="text"
           required
-          placeholder="e.g. Dinner, Cab, Groceries"
+          placeholder="e.g. Flight ticket, Metro, Dinner"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />
       </div>
 
-      <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-        <div className="form-group" style={{ flex: '1 1 150px' }}>
-          <label htmlFor="exp-amount">Amount (₹)</label>
-          <input
-            id="exp-amount"
-            type="number"
-            step="0.01"
-            min="0.01"
-            required
-            value={amountRupees}
-            onChange={(e) => setAmountRupees(e.target.value)}
-          />
-        </div>
-
-        <div className="form-group" style={{ flex: '1 1 180px' }}>
-          <label htmlFor="exp-paid-by">Paid by</label>
-          <select
-            id="exp-paid-by"
-            value={paidBy}
-            onChange={(e) => setPaidBy(e.target.value)}
-            style={{
-              padding: '0.6rem 0.75rem',
-              border: '1px solid var(--border)',
-              borderRadius: '6px',
-              fontSize: '1rem',
-            }}
-          >
-            {members.map((m) => (
-              <option key={m.id} value={String(m.id)}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      <div style={{ display: 'flex', gap: '1rem', marginBottom: '0.75rem' }}>
-        <label>
-          <input
-            type="radio"
-            name="splitMode"
-            checked={splitMode === 'equal'}
-            onChange={() => setSplitMode('equal')}
-          />{' '}
-          Split equally
-        </label>
-        <label>
-          <input
-            type="radio"
-            name="splitMode"
-            checked={splitMode === 'exact'}
-            onChange={() => setSplitMode('exact')}
-          />{' '}
-          Exact amounts
-        </label>
+      <div className="form-group">
+        <label htmlFor="exp-amount">Amount (₹)</label>
+        <input
+          id="exp-amount"
+          type="number"
+          step="0.01"
+          min="0.01"
+          required
+          placeholder="0.00"
+          value={amountRupees}
+          onChange={(e) => setAmountRupees(e.target.value)}
+        />
       </div>
 
       {splitMode === 'equal' ? (
-        <div style={{ marginBottom: '1rem' }}>
-          {members.map((m) => (
-            <label key={m.id} style={{ display: 'block', marginBottom: '0.35rem' }}>
-              <input
-                type="checkbox"
-                checked={selectedIds.includes(String(m.id))}
-                onChange={() => toggleMember(String(m.id))}
-              />{' '}
-              {m.name}
-            </label>
-          ))}
+        <div className="form-group">
+          <label>For</label>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+            {members.map((m) => (
+              <label key={m.id} style={{ fontWeight: 400, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <input
+                  type="checkbox"
+                  checked={selectedIds.includes(String(m.id))}
+                  onChange={() => toggleMember(String(m.id))}
+                />
+                {m.display_name}
+              </label>
+            ))}
+          </div>
         </div>
       ) : (
-        <div style={{ marginBottom: '1rem', display: 'grid', gap: '0.5rem' }}>
-          {members.map((m) => (
-            <div
-              key={m.id}
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
-            >
-              <span>{m.name}</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder="0.00"
-                value={exactRupees[m.id] ?? ''}
-                onChange={(e) =>
-                  setExactRupees((prev) => ({ ...prev, [m.id]: e.target.value }))
-                }
-                style={{
-                  width: '120px',
-                  padding: '0.4rem 0.6rem',
-                  border: '1px solid var(--border)',
-                  borderRadius: '6px',
-                }}
-              />
-            </div>
-          ))}
+        <div className="form-group">
+          <label>Exact split per person</label>
+          <div style={{ display: 'grid', gap: '0.5rem' }}>
+            {members.map((m) => (
+              <div
+                key={m.id}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
+              >
+                <span>{m.display_name}</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="0.00"
+                  value={exactRupees[m.id] ?? ''}
+                  onChange={(e) =>
+                    setExactRupees((prev) => ({ ...prev, [m.id]: e.target.value }))
+                  }
+                  style={{ width: '120px' }}
+                />
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
-      <button className="btn btn-primary" type="submit" disabled={submitting}>
-        {submitting ? 'Saving...' : 'Add expense'}
-      </button>
+      <div style={{ display: 'grid', gap: '0.5rem', marginTop: '1rem' }}>
+        <button className="btn btn-primary" type="submit" disabled={submitting}>
+          {submitting ? 'Saving...' : 'Save'}
+        </button>
+        {onBack && (
+          <button type="button" className="btn btn-secondary" onClick={onBack}>
+            Back
+          </button>
+        )}
+      </div>
     </form>
   );
 }

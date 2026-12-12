@@ -8,6 +8,7 @@ router.use(authMiddleware);
 
 router.get('/balances', settlementsController.getBalances);
 router.get('/simplified-debts', settlementsController.getSimplifiedDebts);
+router.get('/pairwise-debts', settlementsController.getPairwiseDebts);
 router.get('/settlements', settlementsController.listSettlements);
 router.post('/settlements', settlementsController.createSettlement);
 

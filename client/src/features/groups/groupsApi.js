@@ -15,9 +15,9 @@ export function fetchGroupDetails(groupId) {
   return apiFetch(`/api/groups/${groupId}`);
 }
 
-export function addGroupMember(groupId, email) {
+export function addGroupMember(groupId, { displayName, email }) {
   return apiFetch(`/api/groups/${groupId}/members`, {
     method: 'POST',
-    body: { email },
+    body: { displayName, email },
   });
 }

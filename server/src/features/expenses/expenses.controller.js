@@ -14,14 +14,14 @@ export async function list(req, res, next) {
 
 export async function create(req, res, next) {
   try {
-    const { description, totalPaise, paidBy, splits, idempotencyKey } = req.body;
+    const { description, totalPaise, paidByMemberId, splits, idempotencyKey } = req.body;
     const { expense, created } = await expensesService.createExpense(
       {
         groupId: req.params.groupId,
         userId: req.user.id,
         description,
         totalPaise,
-        paidBy,
+        paidByMemberId,
         splits,
         idempotencyKey,
       },

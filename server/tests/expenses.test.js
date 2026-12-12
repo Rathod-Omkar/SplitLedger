@@ -46,10 +46,8 @@ describe('Expenses API & Money Rules (PostgreSQL test DB)', () => {
     assert.deepEqual(splitEquallyPaise(100, 3), [34, 33, 33]);
   });
 
-  it('writes expense, splits, and zero-sum ledger entries in one transaction + handles idempotency', async () => {
+  it('records expense paid by an accountless friend + handles idempotency', async () => {
     const alice = await registerUser(baseUrl, 'alice');
-    const bob = await registerUser(baseUrl, 'bob');
-    const charlie = await registerUser(baseUrl, 'charlie');
 
     const groupRes = await fetch(`${baseUrl}/api/groups`, {
       method: 'POST',
@@ -58,28 +56,32 @@ describe('Expenses API & Money Rules (PostgreSQL test DB)', () => {
     });
     const { group } = await groupRes.json();
 
-    await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
+    const rohanRes = await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
-      body: JSON.stringify({ email: bob.email }),
+      body: JSON.stringify({ displayName: 'Rohan' }),
     });
-    await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
-      body: JSON.stringify({ email: charlie.email }),
-    });
+    const { member: rohan } = await rohanRes.json();
 
+    const meeraRes = await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
+      body: JSON.stringify({ displayName: 'Meera' }),
+    });
+    const { member: meera } = await meeraRes.json();
+
+    // Rohan (accountless friend) paid Rs 100 (10000 paise) split 3 ways
     const idempotencyKey = crypto.randomUUID();
     const shares = splitEquallyPaise(10000, 3);
     const payload = {
       description: 'Pizza Night',
       totalPaise: 10000,
-      paidBy: alice.user.id,
+      paidByMemberId: rohan.id,
       idempotencyKey,
       splits: [
-        { userId: alice.user.id, sharePaise: shares[0] },
-        { userId: bob.user.id, sharePaise: shares[1] },
-        { userId: charlie.user.id, sharePaise: shares[2] },
+        { memberId: group.member_id, sharePaise: shares[0] },
+        { memberId: rohan.id, sharePaise: shares[1] },
+        { memberId: meera.id, sharePaise: shares[2] },
       ],
     };
 
@@ -112,7 +114,7 @@ describe('Expenses API & Money Rules (PostgreSQL test DB)', () => {
       'SELECT COUNT(*)::int AS cnt FROM ledger_entries WHERE expense_id = $1',
       [exp1.id]
     );
-    assert.equal(countRes.rows[0].cnt, 4); // 1 EXPENSE_PAID + 3 EXPENSE_SHARE
+    assert.equal(countRes.rows[0].cnt, 4);
   });
 
   it('rejects mismatched splits and blocks non-members', async () => {
@@ -126,21 +128,19 @@ describe('Expenses API & Money Rules (PostgreSQL test DB)', () => {
     });
     const { group } = await groupRes.json();
 
-    // Mismatched split sum
     const badSplitRes = await fetch(`${baseUrl}/api/groups/${group.id}/expenses`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
       body: JSON.stringify({
         description: 'Bad math',
         totalPaise: 5000,
-        paidBy: alice.user.id,
+        paidByMemberId: group.member_id,
         idempotencyKey: crypto.randomUUID(),
-        splits: [{ userId: alice.user.id, sharePaise: 4999 }],
+        splits: [{ memberId: group.member_id, sharePaise: 4999 }],
       }),
     });
     assert.equal(badSplitRes.status, 400);
 
-    // Non-member cannot post or view expenses
     const outsiderRes = await fetch(`${baseUrl}/api/groups/${group.id}/expenses`, {
       headers: { Cookie: outsider.cookie },
     });

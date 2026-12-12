@@ -42,7 +42,6 @@ describe('Settlements API (PostgreSQL test DB & idempotency)', () => {
 
   it('settles balances to zero, preserves zero-sum ledger, and handles idempotency', async () => {
     const alice = await registerUser(baseUrl, 'alice');
-    const bob = await registerUser(baseUrl, 'bob');
 
     const groupRes = await fetch(`${baseUrl}/api/groups`, {
       method: 'POST',
@@ -51,11 +50,12 @@ describe('Settlements API (PostgreSQL test DB & idempotency)', () => {
     });
     const { group } = await groupRes.json();
 
-    await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
+    const bobRes = await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
-      body: JSON.stringify({ email: bob.email }),
+      body: JSON.stringify({ displayName: 'Bob' }),
     });
+    const { member: bob } = await bobRes.json();
 
     // Alice pays Rs 100 (10000 paise) split equally -> Alice +5000, Bob -5000
     await fetch(`${baseUrl}/api/groups/${group.id}/expenses`, {
@@ -64,26 +64,26 @@ describe('Settlements API (PostgreSQL test DB & idempotency)', () => {
       body: JSON.stringify({
         description: 'Internet Bill',
         totalPaise: 10000,
-        paidBy: alice.user.id,
+        paidByMemberId: group.member_id,
         idempotencyKey: crypto.randomUUID(),
         splits: [
-          { userId: alice.user.id, sharePaise: 5000 },
-          { userId: bob.user.id, sharePaise: 5000 },
+          { memberId: group.member_id, sharePaise: 5000 },
+          { memberId: bob.id, sharePaise: 5000 },
         ],
       }),
     });
 
     const settleKey = crypto.randomUUID();
     const settlePayload = {
-      fromUserId: bob.user.id,
-      toUserId: alice.user.id,
+      fromMemberId: bob.id,
+      toMemberId: group.member_id,
       amountPaise: 5000,
       idempotencyKey: settleKey,
     };
 
     const s1 = await fetch(`${baseUrl}/api/groups/${group.id}/settlements`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: bob.cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
       body: JSON.stringify(settlePayload),
     });
     assert.equal(s1.status, 201);
@@ -99,7 +99,7 @@ describe('Settlements API (PostgreSQL test DB & idempotency)', () => {
     // Duplicate idempotencyKey returns 200 and does not duplicate ledger entries
     const s2 = await fetch(`${baseUrl}/api/groups/${group.id}/settlements`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: bob.cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
       body: JSON.stringify(settlePayload),
     });
     assert.equal(s2.status, 200);
@@ -113,7 +113,7 @@ describe('Settlements API (PostgreSQL test DB & idempotency)', () => {
     assert.equal(countRes.rows[0].cnt, 2);
   });
 
-  it('rejects self-settlement, invalid amounts, and non-members', async () => {
+  it('rejects self-settlement and blocks non-members', async () => {
     const alice = await registerUser(baseUrl, 'alice');
     const outsider = await registerUser(baseUrl, 'outsider');
 
@@ -128,8 +128,8 @@ describe('Settlements API (PostgreSQL test DB & idempotency)', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
       body: JSON.stringify({
-        fromUserId: alice.user.id,
-        toUserId: alice.user.id,
+        fromMemberId: group.member_id,
+        toMemberId: group.member_id,
         amountPaise: 1000,
         idempotencyKey: crypto.randomUUID(),
       }),

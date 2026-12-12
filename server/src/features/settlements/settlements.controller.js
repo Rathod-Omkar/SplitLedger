@@ -26,13 +26,13 @@ export async function listSettlements(req, res, next) {
 
 export async function createSettlement(req, res, next) {
   try {
-    const { fromUserId, toUserId, amountPaise, idempotencyKey } = req.body;
+    const { fromMemberId, toMemberId, amountPaise, idempotencyKey } = req.body;
     const { settlement, created } = await settlementsService.createSettlement(
       {
         groupId: req.params.groupId,
         userId: req.user.id,
-        fromUserId,
-        toUserId,
+        fromMemberId,
+        toMemberId,
         amountPaise,
         idempotencyKey,
       },
@@ -51,6 +51,18 @@ export async function getSimplifiedDebts(req, res, next) {
       req.app.locals.db
     );
     res.json({ transfers });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getPairwiseDebts(req, res, next) {
+  try {
+    const pairs = await settlementsService.getPairwiseDebts(
+      { groupId: req.params.groupId, userId: req.user.id },
+      req.app.locals.db
+    );
+    res.json({ pairs });
   } catch (err) {
     next(err);
   }

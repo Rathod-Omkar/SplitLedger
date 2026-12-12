@@ -35,10 +35,11 @@ export async function getOne(req, res, next) {
 
 export async function addMember(req, res, next) {
   try {
-    const member = await groupsService.addMemberByEmail(
+    const member = await groupsService.addMember(
       {
         groupId: req.params.groupId,
         requesterId: req.user.id,
+        displayName: req.body.displayName,
         email: req.body.email,
       },
       req.app.locals.db

@@ -34,10 +34,10 @@ export async function getGroupExpenses({ groupId, userId }, db = pool) {
 }
 
 export async function createExpense(
-  { groupId, userId, description, totalPaise, paidBy, splits, idempotencyKey },
+  { groupId, userId, description, totalPaise, paidByMemberId, splits, idempotencyKey },
   db = pool
 ) {
-  await requireActiveMember(groupId, userId, db);
+  const requesterMembership = await requireActiveMember(groupId, userId, db);
 
   if (!description || typeof description !== 'string' || !description.trim()) {
     throw new AppError('Description is required', 400, 'VALIDATION_ERROR');
@@ -48,16 +48,16 @@ export async function createExpense(
 
   assertSplitsMatchTotal(totalPaise, splits);
 
-  // Verify payer and all split users are currently active members (left_at IS NULL)
+  // Verify payer and all split members are currently active members (left_at IS NULL)
   const activeMembers = await listActiveMembers(groupId, db);
   const activeSet = new Set(activeMembers.map((m) => String(m.id)));
 
-  if (!activeSet.has(String(paidBy))) {
+  if (!activeSet.has(String(paidByMemberId))) {
     throw new AppError('Payer must be an active group member', 400, 'INVALID_MEMBER');
   }
   for (const s of splits) {
-    if (!activeSet.has(String(s.userId))) {
-      throw new AppError('All split users must be active group members', 400, 'INVALID_MEMBER');
+    if (!activeSet.has(String(s.memberId))) {
+      throw new AppError('All split participants must be active group members', 400, 'INVALID_MEMBER');
     }
   }
 
@@ -65,8 +65,8 @@ export async function createExpense(
     const inserted = await insertExpenseIfNew(
       {
         groupId,
-        paidBy,
-        createdBy: userId,
+        paidByMemberId,
+        createdByMemberId: requesterMembership.id,
         description: description.trim(),
         totalPaise,
         idempotencyKey: idempotencyKey.trim(),
@@ -86,7 +86,7 @@ export async function createExpense(
         {
           expenseId: inserted.id,
           groupId,
-          userId: s.userId,
+          memberId: s.memberId,
           sharePaise: s.sharePaise,
         },
         tx
@@ -98,7 +98,7 @@ export async function createExpense(
     await insertExpenseLedgerEntry(
       {
         groupId,
-        userId: paidBy,
+        memberId: paidByMemberId,
         amountPaise: totalPaise,
         entryType: 'EXPENSE_PAID',
         expenseId: inserted.id,
@@ -111,7 +111,7 @@ export async function createExpense(
         await insertExpenseLedgerEntry(
           {
             groupId,
-            userId: s.userId,
+            memberId: s.memberId,
             amountPaise: -s.sharePaise,
             entryType: 'EXPENSE_SHARE',
             expenseId: inserted.id,

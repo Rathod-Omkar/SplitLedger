@@ -18,7 +18,7 @@ export function SettlementList({ settlements }) {
           }}
         >
           <span>
-            <strong>{s.from_user_name}</strong> paid <strong>{s.to_user_name}</strong>
+            <strong>{s.from_member_name}</strong> paid <strong>{s.to_member_name}</strong>
           </span>
           <strong>
             <MoneyDisplay paise={s.amount_paise} />

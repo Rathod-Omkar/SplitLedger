@@ -43,20 +43,18 @@ describe('Simplify Debts (Unit & PostgreSQL integration)', () => {
 
   it('reduces a chain of debts to minimal integer transfers', () => {
     const transfers = simplifyDebts([
-      { userId: 1, name: 'Alice', netPaise: -1000 },
-      { userId: 2, name: 'Bob', netPaise: 0 },
-      { userId: 3, name: 'Charlie', netPaise: 1000 },
+      { memberId: 1, displayName: 'Alice', netPaise: -1000 },
+      { memberId: 2, displayName: 'Bob', netPaise: 0 },
+      { memberId: 3, displayName: 'Charlie', netPaise: 1000 },
     ]);
 
     assert.deepEqual(transfers, [
-      { fromUserId: 1, fromName: 'Alice', toUserId: 3, toName: 'Charlie', amountPaise: 1000 },
+      { fromMemberId: 1, fromName: 'Alice', toMemberId: 3, toName: 'Charlie', amountPaise: 1000 },
     ]);
   });
 
   it('zeros out all balances when simplified transfers are applied', async () => {
     const alice = await registerUser(baseUrl, 'alice');
-    const bob = await registerUser(baseUrl, 'bob');
-    const charlie = await registerUser(baseUrl, 'charlie');
 
     const groupRes = await fetch(`${baseUrl}/api/groups`, {
       method: 'POST',
@@ -65,16 +63,19 @@ describe('Simplify Debts (Unit & PostgreSQL integration)', () => {
     });
     const { group } = await groupRes.json();
 
-    await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
+    const bobRes = await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
-      body: JSON.stringify({ email: bob.email }),
+      body: JSON.stringify({ displayName: 'Bob' }),
     });
-    await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
+    const { member: bob } = await bobRes.json();
+
+    const charlieRes = await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
-      body: JSON.stringify({ email: charlie.email }),
+      body: JSON.stringify({ displayName: 'Charlie' }),
     });
+    const { member: charlie } = await charlieRes.json();
 
     // Alice pays 9000 split 3 ways (Alice +6000, Bob -3000, Charlie -3000)
     await fetch(`${baseUrl}/api/groups/${group.id}/expenses`, {
@@ -83,26 +84,26 @@ describe('Simplify Debts (Unit & PostgreSQL integration)', () => {
       body: JSON.stringify({
         description: 'Cab',
         totalPaise: 9000,
-        paidBy: alice.user.id,
+        paidByMemberId: group.member_id,
         idempotencyKey: crypto.randomUUID(),
         splits: [
-          { userId: alice.user.id, sharePaise: 3000 },
-          { userId: bob.user.id, sharePaise: 3000 },
-          { userId: charlie.user.id, sharePaise: 3000 },
+          { memberId: group.member_id, sharePaise: 3000 },
+          { memberId: bob.id, sharePaise: 3000 },
+          { memberId: charlie.id, sharePaise: 3000 },
         ],
       }),
     });
 
-    // Bob pays 3000 for Charlie only (Alice +6000, Bob 0, Charlie -6000)
+    // Bob (accountless) pays 3000 for Charlie only (Alice +6000, Bob 0, Charlie -6000)
     await fetch(`${baseUrl}/api/groups/${group.id}/expenses`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: bob.cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
       body: JSON.stringify({
         description: 'Coffee for Charlie',
         totalPaise: 3000,
-        paidBy: bob.user.id,
+        paidByMemberId: bob.id,
         idempotencyKey: crypto.randomUUID(),
-        splits: [{ userId: charlie.user.id, sharePaise: 3000 }],
+        splits: [{ memberId: charlie.id, sharePaise: 3000 }],
       }),
     });
 
@@ -112,17 +113,16 @@ describe('Simplify Debts (Unit & PostgreSQL integration)', () => {
     assert.equal(simpRes.status, 200);
     const { transfers } = await simpRes.json();
     assert.equal(transfers.length, 1);
-    assert.equal(transfers[0].fromUserId, charlie.user.id);
-    assert.equal(transfers[0].toUserId, alice.user.id);
+    assert.equal(transfers[0].fromMemberId, charlie.id);
+    assert.equal(transfers[0].toMemberId, group.member_id);
     assert.equal(transfers[0].amountPaise, 6000);
 
-    // Execute the simplified transfer
     const settleRes = await fetch(`${baseUrl}/api/groups/${group.id}/settlements`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: charlie.cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
       body: JSON.stringify({
-        fromUserId: transfers[0].fromUserId,
-        toUserId: transfers[0].toUserId,
+        fromMemberId: transfers[0].fromMemberId,
+        toMemberId: transfers[0].toMemberId,
         amountPaise: transfers[0].amountPaise,
         idempotencyKey: crypto.randomUUID(),
       }),

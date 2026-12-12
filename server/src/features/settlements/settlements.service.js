@@ -1,6 +1,6 @@
 import { pool, withTransaction } from '../../db/pool.js';
 import { AppError } from '../../middleware/errorHandler.js';
-import { assertPositivePaise, simplifyDebts } from '../../utils/money.js';
+import { assertPositivePaise, computePairwiseExpenseDebts, simplifyDebts } from '../../utils/money.js';
 import { listActiveMembers } from '../groups/groups.repository.js';
 import { requireActiveMember } from '../groups/groups.service.js';
 import {
@@ -8,6 +8,7 @@ import {
   getGroupBalancesFromLedger,
   insertSettlementIfNew,
   insertSettlementLedgerEntry,
+  listExpenseDebtsByGroup,
   listSettlementsByGroup,
 } from './settlements.repository.js';
 
@@ -16,8 +17,9 @@ export async function getGroupBalances({ groupId, userId }, db = pool) {
 
   const rows = await getGroupBalancesFromLedger(groupId, db);
   const balances = rows.map((r) => ({
+    memberId: r.member_id,
+    displayName: r.display_name,
     userId: r.user_id,
-    name: r.name,
     netPaise: Number(r.net_paise),
   }));
 
@@ -39,13 +41,13 @@ export async function getGroupSettlements({ groupId, userId }, db = pool) {
 }
 
 export async function createSettlement(
-  { groupId, userId, fromUserId, toUserId, amountPaise, idempotencyKey },
+  { groupId, userId, fromMemberId, toMemberId, amountPaise, idempotencyKey },
   db = pool
 ) {
-  await requireActiveMember(groupId, userId, db);
+  const requesterMembership = await requireActiveMember(groupId, userId, db);
   assertPositivePaise(amountPaise, 'amountPaise');
 
-  if (!fromUserId || !toUserId || String(fromUserId) === String(toUserId)) {
+  if (!fromMemberId || !toMemberId || String(fromMemberId) === String(toMemberId)) {
     throw new AppError('Payer and receiver must be different members', 400, 'VALIDATION_ERROR');
   }
   if (!idempotencyKey || typeof idempotencyKey !== 'string' || !idempotencyKey.trim()) {
@@ -54,7 +56,7 @@ export async function createSettlement(
 
   const activeMembers = await listActiveMembers(groupId, db);
   const activeSet = new Set(activeMembers.map((m) => String(m.id)));
-  if (!activeSet.has(String(fromUserId)) || !activeSet.has(String(toUserId))) {
+  if (!activeSet.has(String(fromMemberId)) || !activeSet.has(String(toMemberId))) {
     throw new AppError('Both settlement parties must be active group members', 400, 'INVALID_MEMBER');
   }
 
@@ -62,11 +64,11 @@ export async function createSettlement(
     const inserted = await insertSettlementIfNew(
       {
         groupId,
-        fromUserId,
-        toUserId,
+        fromMemberId,
+        toMemberId,
         amountPaise,
         idempotencyKey: idempotencyKey.trim(),
-        createdBy: userId,
+        createdByMemberId: requesterMembership.id,
       },
       tx
     );
@@ -79,7 +81,7 @@ export async function createSettlement(
     await insertSettlementLedgerEntry(
       {
         groupId,
-        userId: fromUserId,
+        memberId: fromMemberId,
         amountPaise,
         entryType: 'SETTLEMENT_PAID',
         settlementId: inserted.id,
@@ -90,7 +92,7 @@ export async function createSettlement(
     await insertSettlementLedgerEntry(
       {
         groupId,
-        userId: toUserId,
+        memberId: toMemberId,
         amountPaise: -amountPaise,
         entryType: 'SETTLEMENT_RECEIVED',
         settlementId: inserted.id,
@@ -105,4 +107,10 @@ export async function createSettlement(
 export async function getSimplifiedDebts({ groupId, userId }, db = pool) {
   const balances = await getGroupBalances({ groupId, userId }, db);
   return simplifyDebts(balances);
+}
+
+export async function getPairwiseDebts({ groupId, userId }, db = pool) {
+  await requireActiveMember(groupId, userId, db);
+  const rows = await listExpenseDebtsByGroup(groupId, db);
+  return computePairwiseExpenseDebts(rows);
 }

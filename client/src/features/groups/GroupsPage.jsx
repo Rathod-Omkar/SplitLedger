@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { createGroup, fetchGroups } from './groupsApi.js';
+import { Link, useNavigate } from 'react-router-dom';
+import { addGroupMember, createGroup, fetchGroups } from './groupsApi.js';
 
 export function GroupsPage() {
+  const navigate = useNavigate();
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [name, setName] = useState('');
+  const [friendInput, setFriendInput] = useState('');
+  const [friendNames, setFriendNames] = useState([]);
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
 
@@ -16,81 +19,133 @@ export function GroupsPage() {
       .finally(() => setLoading(false));
   }, []);
 
+  function handleAddChip() {
+    const trimmed = friendInput.trim();
+    if (!trimmed) return;
+    if (!friendNames.includes(trimmed)) {
+      setFriendNames((prev) => [...prev, trimmed]);
+    }
+    setFriendInput('');
+  }
+
+  function handleRemoveChip(target) {
+    setFriendNames((prev) => prev.filter((n) => n !== target));
+  }
+
   async function handleCreate(e) {
     e.preventDefault();
     setError('');
     setCreating(true);
     try {
       const data = await createGroup(name);
-      setGroups((prev) => [data.group, ...prev]);
-      setName('');
+      const groupId = data.group.id;
+
+      // Add any friends listed as chips right after creating the group
+      for (const friend of friendNames) {
+        await addGroupMember(groupId, { displayName: friend, email: '' });
+      }
+
+      navigate(`/groups/${groupId}`);
     } catch (err) {
       setError(err.message);
-    } finally {
       setCreating(false);
     }
   }
 
   return (
     <div>
-      <h1>Your Groups</h1>
       {error && <div className="error-banner">{error}</div>}
 
-      <div className="card" style={{ maxWidth: '100%', margin: '1rem 0' }}>
-        <form onSubmit={handleCreate} style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <input
-            type="text"
-            placeholder="New group name (e.g. Goa Trip)"
-            required
-            minLength={2}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            style={{
-              flex: '1 1 220px',
-              padding: '0.6rem 0.75rem',
-              border: '1px solid var(--border)',
-              borderRadius: '6px',
-              fontSize: '1rem',
-            }}
-          />
-          <button
-            className="btn btn-primary"
-            type="submit"
-            disabled={creating}
-            style={{ width: 'auto' }}
-          >
-            {creating ? 'Creating...' : 'Create group'}
+      <div className="card">
+        <h2 style={{ marginTop: 0 }}>Create a group</h2>
+        <form onSubmit={handleCreate}>
+          <div className="form-group">
+            <label htmlFor="group-name">Group Name</label>
+            <input
+              id="group-name"
+              type="text"
+              placeholder="e.g. Trip to Mumbai"
+              required
+              minLength={2}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="friend-name">Add Friends (optional)</label>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <input
+                id="friend-name"
+                type="text"
+                placeholder="Friend's name (e.g. Rohan)"
+                value={friendInput}
+                onChange={(e) => setFriendInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddChip();
+                  }
+                }}
+                style={{ flex: 1 }}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleAddChip}
+              >
+                Add
+              </button>
+            </div>
+          </div>
+
+          {friendNames.length > 0 && (
+            <div className="chip-list">
+              {friendNames.map((friend) => (
+                <span key={friend} className="chip">
+                  {friend}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${friend}`}
+                    onClick={() => handleRemoveChip(friend)}
+                  >
+                    &times;
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          <button className="btn btn-primary" type="submit" disabled={creating}>
+            {creating ? 'Creating...' : 'Create a group'}
           </button>
         </form>
       </div>
 
-      {loading ? (
-        <p>Loading groups...</p>
-      ) : groups.length === 0 ? (
-        <p style={{ color: 'var(--muted)' }}>No groups yet. Create your first group above.</p>
-      ) : (
-        <div style={{ display: 'grid', gap: '0.75rem' }}>
-          {groups.map((g) => (
-            <Link
-              key={g.id}
-              to={`/groups/${g.id}`}
-              className="card"
-              style={{
-                maxWidth: '100%',
-                margin: 0,
-                textDecoration: 'none',
-                color: 'inherit',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <strong>{g.name}</strong>
-              <span style={{ fontSize: '0.85rem', color: 'var(--muted)' }}>{g.role}</span>
-            </Link>
-          ))}
-        </div>
-      )}
+      <div className="card">
+        <h2 style={{ marginTop: 0 }}>Your Groups</h2>
+        {loading ? (
+          <p>Loading groups...</p>
+        ) : groups.length === 0 ? (
+          <p style={{ color: 'var(--muted)', margin: 0 }}>
+            No groups yet. Create your first group above.
+          </p>
+        ) : (
+          <div>
+            {groups.map((g) => (
+              <Link
+                key={g.id}
+                to={`/groups/${g.id}`}
+                className="row-item"
+                style={{ textDecoration: 'none', color: 'inherit' }}
+              >
+                <strong>{g.name}</strong>
+                <span style={{ fontSize: '0.85rem', color: 'var(--muted)' }}>{g.role} &rarr;</span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

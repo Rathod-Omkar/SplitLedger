@@ -1,6 +1,6 @@
 import { pool, withTransaction } from '../../db/pool.js';
 import { AppError } from '../../middleware/errorHandler.js';
-import { findUserByEmail } from '../auth/auth.repository.js';
+import { findUserByEmail, findUserById } from '../auth/auth.repository.js';
 import {
   findGroupById,
   findMembership,
@@ -32,9 +32,13 @@ export async function createGroup({ name, userId }, db = pool) {
   }
 
   return withTransaction(async (tx) => {
+    const user = await findUserById(userId, tx);
     const group = await insertGroup({ name: name.trim(), createdBy: userId }, tx);
-    await insertGroupMember({ groupId: group.id, userId, role: 'admin' }, tx);
-    return { ...group, role: 'admin' };
+    const member = await insertGroupMember(
+      { groupId: group.id, userId, displayName: user.name, role: 'admin' },
+      tx
+    );
+    return { ...group, role: 'admin', member_id: member.id };
   }, db);
 }
 
@@ -47,10 +51,10 @@ export async function getGroupDetails({ groupId, userId }, db = pool) {
   const membership = await requireActiveMember(validGroupId, userId, db);
   const group = await findGroupById(validGroupId, db);
   const members = await listActiveMembers(validGroupId, db);
-  return { group: { ...group, role: membership.role }, members };
+  return { group: { ...group, role: membership.role, member_id: membership.id }, members };
 }
 
-export async function addMemberByEmail({ groupId, requesterId, email }, db = pool) {
+export async function addMember({ groupId, requesterId, displayName, email }, db = pool) {
   const validGroupId = parseGroupId(groupId);
   const requesterMembership = await requireActiveMember(validGroupId, requesterId, db);
 
@@ -58,30 +62,63 @@ export async function addMemberByEmail({ groupId, requesterId, email }, db = poo
     throw new AppError('Only group admins can add members', 403, 'FORBIDDEN');
   }
 
-  if (!email || typeof email !== 'string' || !email.trim()) {
-    throw new AppError('Member email is required', 400, 'VALIDATION_ERROR');
+  const trimmedEmail = typeof email === 'string' ? email.trim() : '';
+  const trimmedName = typeof displayName === 'string' ? displayName.trim() : '';
+
+  if (trimmedEmail) {
+    const targetUser = await findUserByEmail(trimmedEmail, db);
+    if (!targetUser) {
+      throw new AppError('No registered user found with that email', 404, 'USER_NOT_FOUND');
+    }
+
+    const existing = await findMembership(validGroupId, targetUser.id, db);
+    if (existing && existing.left_at === null) {
+      throw new AppError('User is already a member of this group', 409, 'ALREADY_MEMBER');
+    }
+
+    const saved =
+      existing && existing.left_at !== null
+        ? await reactivateGroupMember({ groupId: validGroupId, userId: targetUser.id }, db)
+        : await insertGroupMember(
+            {
+              groupId: validGroupId,
+              userId: targetUser.id,
+              displayName: trimmedName || targetUser.name,
+              role: 'member',
+            },
+            db
+          );
+
+    return {
+      id: saved.id,
+      group_id: saved.group_id,
+      user_id: targetUser.id,
+      display_name: saved.display_name,
+      email: targetUser.email,
+      role: saved.role,
+    };
   }
 
-  const targetUser = await findUserByEmail(email.trim(), db);
-  if (!targetUser) {
-    throw new AppError('No registered user found with that email', 404, 'USER_NOT_FOUND');
+  if (!trimmedName) {
+    throw new AppError('Member name or email is required', 400, 'VALIDATION_ERROR');
   }
 
-  const existing = await findMembership(validGroupId, targetUser.id, db);
-  if (existing && existing.left_at === null) {
-    throw new AppError('User is already a member of this group', 409, 'ALREADY_MEMBER');
-  }
-
-  if (existing && existing.left_at !== null) {
-    await reactivateGroupMember({ groupId: validGroupId, userId: targetUser.id }, db);
-  } else {
-    await insertGroupMember({ groupId: validGroupId, userId: targetUser.id, role: 'member' }, db);
-  }
+  const saved = await insertGroupMember(
+    {
+      groupId: validGroupId,
+      userId: null,
+      displayName: trimmedName,
+      role: 'member',
+    },
+    db
+  );
 
   return {
-    id: targetUser.id,
-    name: targetUser.name,
-    email: targetUser.email,
-    role: 'member',
+    id: saved.id,
+    group_id: saved.group_id,
+    user_id: null,
+    display_name: saved.display_name,
+    email: null,
+    role: saved.role,
   };
 }

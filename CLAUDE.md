@@ -24,7 +24,7 @@ Charts, budgets and personal finance tracking come only after these work.
 - Keep it simple. Add no extra layers or libraries without explaining why.
 
 ## Data model
-`users`, `groups`, `group_members`, `expenses`, `expense_splits`, `settlements`, `ledger_entries`
+`users`, `groups`, `group_members`, `expenses`, `expense_splits`, `settlements`, `ledger_entries` (plus `member_invites` for claiming accountless members)
 
 ## Money and security rules
 - Store money as `BIGINT` integer paise, never floating point.
@@ -33,8 +33,11 @@ Charts, budgets and personal finance tracking come only after these work.
 - Write each expense, its splits and its ledger entries in one transaction. Do the same for settlements and their ledger entries.
 - All balances in a group must sum to zero.
 - Use idempotency keys to prevent duplicate expenses and settlements.
-- Check on the server that users can access only their own groups.
-- Use parameterized queries, hash passwords, and keep secrets out of Git.
+- Lock the group row (`SELECT ... FOR UPDATE`) in transactions that add expenses or settlements, void them, or remove members.
+- Check on the server that users can access only their own groups. People without an account can't view or edit anything.
+- The last admin in a group can't leave or be removed.
+- Invite claiming must happen atomically in one transaction.
+- Use parameterized queries, hash passwords and invite tokens, and keep secrets out of Git.
 
 ## How to work with me
 - First show the folder structure and database schema, and wait for my approval.

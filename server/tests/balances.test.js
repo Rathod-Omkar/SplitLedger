@@ -41,10 +41,8 @@ describe('Balances API (Ledger aggregation & zero-sum)', () => {
     await db.end();
   });
 
-  it('computes net balances from ledger_entries and preserves zero-sum', async () => {
+  it('computes net balances from ledger_entries including accountless members and preserves zero-sum', async () => {
     const alice = await registerUser(baseUrl, 'alice');
-    const bob = await registerUser(baseUrl, 'bob');
-    const charlie = await registerUser(baseUrl, 'charlie');
     const outsider = await registerUser(baseUrl, 'outsider');
 
     const groupRes = await fetch(`${baseUrl}/api/groups`, {
@@ -54,16 +52,19 @@ describe('Balances API (Ledger aggregation & zero-sum)', () => {
     });
     const { group } = await groupRes.json();
 
-    await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
+    const bobRes = await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
-      body: JSON.stringify({ email: bob.email }),
+      body: JSON.stringify({ displayName: 'Bob' }),
     });
-    await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
+    const { member: bob } = await bobRes.json();
+
+    const charlieRes = await fetch(`${baseUrl}/api/groups/${group.id}/members`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
-      body: JSON.stringify({ email: charlie.email }),
+      body: JSON.stringify({ displayName: 'Charlie' }),
     });
+    const { member: charlie } = await charlieRes.json();
 
     // Initially all balances are 0
     const initialRes = await fetch(`${baseUrl}/api/groups/${group.id}/balances`, {
@@ -74,7 +75,7 @@ describe('Balances API (Ledger aggregation & zero-sum)', () => {
     assert.equal(initialBody.balances.length, 3);
     assert.ok(initialBody.balances.every((b) => b.netPaise === 0));
 
-    // Alice pays 10000 paise (Rs 100) split 3 ways: [3334, 3333, 3333]
+    // Bob (accountless) pays 10000 paise (Rs 100) split 3 ways: [3334, 3333, 3333]
     const shares = splitEquallyPaise(10000, 3);
     await fetch(`${baseUrl}/api/groups/${group.id}/expenses`, {
       method: 'POST',
@@ -82,26 +83,26 @@ describe('Balances API (Ledger aggregation & zero-sum)', () => {
       body: JSON.stringify({
         description: 'Snacks',
         totalPaise: 10000,
-        paidBy: alice.user.id,
+        paidByMemberId: bob.id,
         idempotencyKey: crypto.randomUUID(),
         splits: [
-          { userId: alice.user.id, sharePaise: shares[0] },
-          { userId: bob.user.id, sharePaise: shares[1] },
-          { userId: charlie.user.id, sharePaise: shares[2] },
+          { memberId: group.member_id, sharePaise: shares[0] },
+          { memberId: bob.id, sharePaise: shares[1] },
+          { memberId: charlie.id, sharePaise: shares[2] },
         ],
       }),
     });
 
     const balRes = await fetch(`${baseUrl}/api/groups/${group.id}/balances`, {
-      headers: { Cookie: bob.cookie },
+      headers: { Cookie: alice.cookie },
     });
     assert.equal(balRes.status, 200);
     const { balances } = await balRes.json();
 
-    const byId = Object.fromEntries(balances.map((b) => [String(b.userId), b.netPaise]));
-    assert.equal(byId[String(alice.user.id)], 6666);
-    assert.equal(byId[String(bob.user.id)], -3333);
-    assert.equal(byId[String(charlie.user.id)], -3333);
+    const byId = Object.fromEntries(balances.map((b) => [String(b.memberId), b.netPaise]));
+    assert.equal(byId[String(group.member_id)], -3334);
+    assert.equal(byId[String(bob.id)], 6667);
+    assert.equal(byId[String(charlie.id)], -3333);
 
     const total = balances.reduce((acc, b) => acc + b.netPaise, 0);
     assert.equal(total, 0);

@@ -45,15 +45,15 @@ export function assertSplitsMatchTotal(totalPaise, splits) {
     throw new AppError('At least one split is required', 400, 'VALIDATION_ERROR');
   }
 
-  const seenUsers = new Set();
+  const seenMembers = new Set();
   let sum = 0;
 
   for (const split of splits) {
-    const userId = String(split.userId);
-    if (seenUsers.has(userId)) {
-      throw new AppError('Duplicate user in splits', 400, 'VALIDATION_ERROR');
+    const memberId = String(split.memberId);
+    if (seenMembers.has(memberId)) {
+      throw new AppError('Duplicate member in splits', 400, 'VALIDATION_ERROR');
     }
-    seenUsers.add(userId);
+    seenMembers.add(memberId);
     assertNonNegativePaise(split.sharePaise, 'sharePaise');
     sum += split.sharePaise;
   }
@@ -68,19 +68,19 @@ export function assertSplitsMatchTotal(totalPaise, splits) {
 }
 
 /**
- * Given zero-sum member balances [{ userId, name, netPaise }], compute a minimal
- * list of transfers [{ fromUserId, fromName, toUserId, toName, amountPaise }]
+ * Given zero-sum member balances [{ memberId, displayName, netPaise }], compute a minimal
+ * list of transfers [{ fromMemberId, fromName, toMemberId, toName, amountPaise }]
  * using greedy debtor-to-creditor matching.
  */
 export function simplifyDebts(balances) {
   const debtors = balances
     .filter((b) => b.netPaise < 0)
-    .map((b) => ({ userId: b.userId, name: b.name, remaining: -b.netPaise }))
+    .map((b) => ({ memberId: b.memberId, displayName: b.displayName, remaining: -b.netPaise }))
     .sort((a, b) => b.remaining - a.remaining);
 
   const creditors = balances
     .filter((b) => b.netPaise > 0)
-    .map((b) => ({ userId: b.userId, name: b.name, remaining: b.netPaise }))
+    .map((b) => ({ memberId: b.memberId, displayName: b.displayName, remaining: b.netPaise }))
     .sort((a, b) => b.remaining - a.remaining);
 
   const transfers = [];
@@ -94,10 +94,10 @@ export function simplifyDebts(balances) {
 
     if (amountPaise > 0) {
       transfers.push({
-        fromUserId: debtor.userId,
-        fromName: debtor.name,
-        toUserId: creditor.userId,
-        toName: creditor.name,
+        fromMemberId: debtor.memberId,
+        fromName: debtor.displayName,
+        toMemberId: creditor.memberId,
+        toName: creditor.displayName,
         amountPaise,
       });
     }
@@ -110,4 +110,74 @@ export function simplifyDebts(balances) {
   }
 
   return transfers;
+}
+
+/**
+ * Compute netted person-to-person debts from expense split rows only.
+ * Input rows: [{ expense_id, description, paid_by_member_id, paid_by_name,
+ *                debtor_member_id, debtor_name, share_paise }]
+ * Returns [{ fromMemberId, fromName, toMemberId, toName, amountPaise, expenses }]
+ */
+export function computePairwiseExpenseDebts(rows) {
+  const pairs = new Map();
+
+  for (const row of rows) {
+    const sharePaise = Number(row.share_paise);
+    if (sharePaise <= 0) continue;
+
+    const payerId = String(row.paid_by_member_id);
+    const debtorId = String(row.debtor_member_id);
+    if (payerId === debtorId) continue;
+
+    const [lowId, highId] =
+      BigInt(debtorId) < BigInt(payerId) ? [debtorId, payerId] : [payerId, debtorId];
+    const key = `${lowId}:${highId}`;
+
+    if (!pairs.has(key)) {
+      const lowName = debtorId === lowId ? row.debtor_name : row.paid_by_name;
+      const highName = debtorId === highId ? row.debtor_name : row.paid_by_name;
+      pairs.set(key, {
+        lowId,
+        lowName,
+        highId,
+        highName,
+        // Positive = low owes high; negative = high owes low
+        netLowToHigh: 0,
+        expenses: [],
+      });
+    }
+
+    const pair = pairs.get(key);
+    if (debtorId === lowId) {
+      pair.netLowToHigh += sharePaise;
+    } else {
+      pair.netLowToHigh -= sharePaise;
+    }
+
+    pair.expenses.push({
+      expenseId: row.expense_id,
+      description: row.description,
+      fromMemberId: row.debtor_member_id,
+      fromName: row.debtor_name,
+      toMemberId: row.paid_by_member_id,
+      toName: row.paid_by_name,
+      amountPaise: sharePaise,
+    });
+  }
+
+  const result = [];
+  for (const pair of pairs.values()) {
+    if (pair.netLowToHigh === 0) continue;
+    const lowOwesHigh = pair.netLowToHigh > 0;
+    result.push({
+      fromMemberId: lowOwesHigh ? pair.lowId : pair.highId,
+      fromName: lowOwesHigh ? pair.lowName : pair.highName,
+      toMemberId: lowOwesHigh ? pair.highId : pair.lowId,
+      toName: lowOwesHigh ? pair.highName : pair.lowName,
+      amountPaise: Math.abs(pair.netLowToHigh),
+      expenses: pair.expenses,
+    });
+  }
+
+  return result;
 }
