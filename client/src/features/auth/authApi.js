@@ -28,3 +28,17 @@ export function logoutUser() {
 export function fetchCurrentUser() {
   return apiFetch('/api/auth/me');
 }
+
+export function updateProfileName(name) {
+  return apiFetch('/api/auth/profile', {
+    method: 'PATCH',
+    body: { name },
+  });
+}
+
+export function changePassword({ currentPassword, newPassword, confirmPassword }) {
+  return apiFetch('/api/auth/password', {
+    method: 'PUT',
+    body: { currentPassword, newPassword, confirmPassword },
+  });
+}

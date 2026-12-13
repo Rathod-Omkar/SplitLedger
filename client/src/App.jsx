@@ -3,6 +3,7 @@ import { Navbar } from './components/Navbar.jsx';
 import { ProtectedRoute } from './components/ProtectedRoute.jsx';
 import { AuthProvider } from './features/auth/AuthContext.jsx';
 import { LoginPage } from './features/auth/LoginPage.jsx';
+import { ProfilePage } from './features/auth/ProfilePage.jsx';
 import { RegisterPage } from './features/auth/RegisterPage.jsx';
 import { GroupsPage } from './features/groups/GroupsPage.jsx';
 import { GroupDetailPage } from './features/groups/GroupDetailPage.jsx';
@@ -17,6 +18,14 @@ export default function App() {
             <Routes>
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
+              <Route
+                path="/profile"
+                element={
+                  <ProtectedRoute>
+                    <ProfilePage />
+                  </ProtectedRoute>
+                }
+              />
               <Route
                 path="/groups"
                 element={

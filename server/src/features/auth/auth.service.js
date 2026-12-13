@@ -2,15 +2,29 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { pool } from '../../db/pool.js';
+import { pool, withTransaction } from '../../db/pool.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import {
   createUser,
+  findUserAuthById,
   findUserByEmail,
   findUserByGoogleSub,
   findUserById,
   linkGoogleSub,
+  updateUserNameAndGroupMembers,
+  updateUserPasswordHash,
 } from './auth.repository.js';
+
+function toPublicUser(record) {
+  return {
+    id: record.id,
+    name: record.name,
+    email: record.email,
+    hasPassword: Boolean(record.password_hash ?? record.hasPassword),
+    hasGoogle: Boolean(record.google_sub ?? record.hasGoogle),
+    created_at: record.created_at,
+  };
+}
 
 const BCRYPT_ROUNDS = 10;
 const TOKEN_EXPIRY = '7d';
@@ -120,12 +134,7 @@ export async function login({ email, password }, db = pool) {
     throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
   }
 
-  const user = {
-    id: record.id,
-    name: record.name,
-    email: record.email,
-    created_at: record.created_at,
-  };
+  const user = toPublicUser(record);
   const token = signAuthToken(user);
   return { user, token };
 }
@@ -157,12 +166,7 @@ export async function loginWithGoogle(
   // 1. Existing user matched by immutable Google subject ID
   const existingBySub = await findUserByGoogleSub(googleUser.sub, db);
   if (existingBySub) {
-    const user = {
-      id: existingBySub.id,
-      name: existingBySub.name,
-      email: existingBySub.email,
-      created_at: existingBySub.created_at,
-    };
+    const user = toPublicUser(existingBySub);
     return { user, token: signAuthToken(user), created: false };
   }
 
@@ -219,4 +223,54 @@ export async function getCurrentUser(userId, db = pool) {
     throw new AppError('Session user not found', 401, 'UNAUTHORIZED');
   }
   return user;
+}
+
+export async function updateProfile({ userId, name }, db = pool) {
+  if (!name || typeof name !== 'string' || name.trim().length < 2) {
+    throw new AppError('Name must be at least 2 characters', 400, 'VALIDATION_ERROR');
+  }
+
+  const trimmedName = name.trim();
+  return withTransaction(async (tx) => {
+    const user = await updateUserNameAndGroupMembers({ userId, name: trimmedName }, tx);
+    if (!user) {
+      throw new AppError('Session user not found', 401, 'UNAUTHORIZED');
+    }
+    return user;
+  }, db);
+}
+
+export async function changePassword(
+  { userId, currentPassword, newPassword, confirmPassword },
+  db = pool
+) {
+  const record = await findUserAuthById(userId, db);
+  if (!record) {
+    throw new AppError('Session user not found', 401, 'UNAUTHORIZED');
+  }
+
+  if (!record.password_hash) {
+    throw new AppError('You sign in with Google and have no password', 400, 'NO_PASSWORD_AUTH');
+  }
+
+  if (!currentPassword || typeof currentPassword !== 'string') {
+    throw new AppError('Current password is required', 400, 'VALIDATION_ERROR');
+  }
+
+  const matches = await bcrypt.compare(currentPassword, record.password_hash);
+  if (!matches) {
+    throw new AppError('Current password is incorrect', 401, 'INVALID_CREDENTIALS');
+  }
+
+  if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 8) {
+    throw new AppError('Password must be at least 8 characters', 400, 'VALIDATION_ERROR');
+  }
+
+  if (newPassword !== confirmPassword) {
+    throw new AppError('New passwords do not match', 400, 'VALIDATION_ERROR');
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+  await updateUserPasswordHash({ userId, passwordHash }, db);
+  return { ok: true };
 }

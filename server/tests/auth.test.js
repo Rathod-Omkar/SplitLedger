@@ -279,4 +279,132 @@ describe('Google Sign-In API (ID token verification & account linking)', () => {
     });
     assert.equal(res.status, 401);
   });
+
+  it('updates own profile name across groups, ignores spoofed userId, and changes password', async () => {
+    const email = uniqueEmail('prof');
+    const otherEmail = uniqueEmail('other');
+
+    const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Old Name', email, password: 'password123' }),
+    });
+    const regBody = await regRes.json();
+    assert.equal(regBody.user.hasPassword, true);
+    assert.equal(regBody.user.hasGoogle, false);
+    const cookie = extractSetCookie(regRes);
+
+    const otherRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Other User', email: otherEmail, password: 'password123' }),
+    });
+    const otherUser = (await otherRes.json()).user;
+
+    // Create a group so we can verify group_members.display_name updates too
+    const grpRes = await fetch(`${baseUrl}/api/groups`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ name: 'Profile Sync Group' }),
+    });
+    const { group } = await grpRes.json();
+
+    // Update name (also pass spoofed userId and email -> both ignored)
+    const patchRes = await fetch(`${baseUrl}/api/auth/profile`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({
+        userId: otherUser.id,
+        email: 'hacked@example.com',
+        name: 'New Name',
+      }),
+    });
+    assert.equal(patchRes.status, 200);
+    const patchBody = await patchRes.json();
+    assert.equal(patchBody.user.id, regBody.user.id);
+    assert.equal(patchBody.user.name, 'New Name');
+    assert.equal(patchBody.user.email, email.toLowerCase());
+
+    // Other user's name is untouched
+    const otherCheck = await db.query('SELECT name FROM users WHERE id = $1', [otherUser.id]);
+    assert.equal(otherCheck.rows[0].name, 'Other User');
+
+    // Group member display_name updated
+    const grpDetailRes = await fetch(`${baseUrl}/api/groups/${group.id}`, {
+      headers: { Cookie: cookie },
+    });
+    const grpDetail = await grpDetailRes.json();
+    assert.equal(grpDetail.members[0].display_name, 'New Name');
+
+    // Change password: wrong current password -> 401
+    const badCurr = await fetch(`${baseUrl}/api/auth/password`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({
+        currentPassword: 'wrong-password',
+        newPassword: 'newpassword123',
+        confirmPassword: 'newpassword123',
+      }),
+    });
+    assert.equal(badCurr.status, 401);
+
+    // Mismatched confirm -> 400
+    const mismatch = await fetch(`${baseUrl}/api/auth/password`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({
+        currentPassword: 'password123',
+        newPassword: 'newpassword123',
+        confirmPassword: 'different123',
+      }),
+    });
+    assert.equal(mismatch.status, 400);
+
+    // Valid password change -> 200 and new password works on login
+    const okPw = await fetch(`${baseUrl}/api/auth/password`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({
+        currentPassword: 'password123',
+        newPassword: 'newpassword123',
+        confirmPassword: 'newpassword123',
+      }),
+    });
+    assert.equal(okPw.status, 200);
+
+    const loginNew = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'newpassword123' }),
+    });
+    assert.equal(loginNew.status, 200);
+  });
+
+  it('blocks password change for Google-only accounts and reports hasPassword: false', async () => {
+    const email = uniqueEmail('gonly');
+    const sub = `google-sub-${crypto.randomUUID()}`;
+    tokenMap.set('tok-gonly', { sub, email, name: 'Google Only' });
+
+    const gRes = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: 'tok-gonly' }),
+    });
+    const gBody = await gRes.json();
+    assert.equal(gBody.user.hasPassword, false);
+    assert.equal(gBody.user.hasGoogle, true);
+    const cookie = extractSetCookie(gRes);
+
+    const pwRes = await fetch(`${baseUrl}/api/auth/password`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({
+        currentPassword: 'anything',
+        newPassword: 'newpassword123',
+        confirmPassword: 'newpassword123',
+      }),
+    });
+    assert.equal(pwRes.status, 400);
+    assert.equal((await pwRes.json()).error.code, 'NO_PASSWORD_AUTH');
+  });
 });

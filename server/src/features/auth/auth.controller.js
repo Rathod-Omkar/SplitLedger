@@ -60,3 +60,32 @@ export async function me(req, res, next) {
     next(err);
   }
 }
+
+export async function updateProfile(req, res, next) {
+  try {
+    const user = await authService.updateProfile(
+      { userId: req.user.id, name: req.body?.name },
+      req.app.locals.db
+    );
+    res.status(200).json({ user });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function changePassword(req, res, next) {
+  try {
+    const result = await authService.changePassword(
+      {
+        userId: req.user.id,
+        currentPassword: req.body?.currentPassword,
+        newPassword: req.body?.newPassword,
+        confirmPassword: req.body?.confirmPassword,
+      },
+      req.app.locals.db
+    );
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
