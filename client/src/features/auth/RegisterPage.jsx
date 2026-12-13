@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from './AuthContext.jsx';
+import { GoogleSignInButton } from './GoogleSignInButton.jsx';
 
 export function RegisterPage() {
   const { register } = useAuth();
@@ -69,6 +70,7 @@ export function RegisterPage() {
           {submitting ? 'Creating account...' : 'Sign up'}
         </button>
       </form>
+      <GoogleSignInButton onError={setError} />
       <p style={{ marginTop: '1rem', fontSize: '0.9rem' }}>
         Already have an account? <Link to="/login">Log in</Link>
       </p>

@@ -6,12 +6,15 @@ CREATE TABLE users (
     id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name          TEXT NOT NULL,
     email         TEXT NOT NULL,
-    password_hash TEXT NOT NULL,
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+    password_hash TEXT,
+    google_sub    TEXT,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (password_hash IS NOT NULL OR google_sub IS NOT NULL)
 );
 
--- Case-insensitive unique email
+-- Case-insensitive unique email and unique Google subject ID
 CREATE UNIQUE INDEX users_email_lower_key ON users (lower(email));
+CREATE UNIQUE INDEX users_google_sub_key ON users (google_sub) WHERE google_sub IS NOT NULL;
 
 CREATE TABLE groups (
     id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

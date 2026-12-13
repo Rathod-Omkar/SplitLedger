@@ -1,8 +1,16 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { cert, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import { pool } from '../../db/pool.js';
 import { AppError } from '../../middleware/errorHandler.js';
-import { createUser, findUserByEmail, findUserById } from './auth.repository.js';
+import {
+  createUser,
+  findUserByEmail,
+  findUserByGoogleSub,
+  findUserById,
+  linkGoogleSub,
+} from './auth.repository.js';
 
 const BCRYPT_ROUNDS = 10;
 const TOKEN_EXPIRY = '7d';
@@ -23,6 +31,52 @@ function validateRegistrationInput({ name, email, password }) {
   if (!password || typeof password !== 'string' || password.length < 8) {
     throw new AppError('Password must be at least 8 characters', 400, 'VALIDATION_ERROR');
   }
+}
+
+function getFirebaseAuth() {
+  if (getApps().length === 0) {
+    const projectId = process.env.FIREBASE_PROJECT_ID;
+    if (!projectId) {
+      throw new AppError(
+        'Firebase Auth is not configured on the server',
+        500,
+        'FIREBASE_NOT_CONFIGURED'
+      );
+    }
+
+    const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
+    const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n');
+
+    if (clientEmail && privateKey) {
+      initializeApp({
+        credential: cert({ projectId, clientEmail, privateKey }),
+        projectId,
+      });
+    } else {
+      initializeApp({ projectId });
+    }
+  }
+  return getAuth();
+}
+
+export async function defaultVerifyGoogleIdToken(idToken) {
+  let decoded;
+  try {
+    decoded = await getFirebaseAuth().verifyIdToken(idToken);
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    throw new AppError('Invalid Firebase ID token', 401, 'INVALID_GOOGLE_TOKEN');
+  }
+
+  if (!decoded || !decoded.uid || !decoded.email || decoded.email_verified !== true) {
+    throw new AppError('Google account email is not verified', 401, 'INVALID_GOOGLE_TOKEN');
+  }
+
+  return {
+    sub: decoded.uid,
+    email: decoded.email.trim().toLowerCase(),
+    name: (decoded.name || decoded.email.split('@')[0]).trim(),
+  };
 }
 
 export async function register({ name, email, password }, db = pool) {
@@ -57,6 +111,10 @@ export async function login({ email, password }, db = pool) {
     throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
   }
 
+  if (!record.password_hash) {
+    throw new AppError('This account uses Sign in with Google', 401, 'INVALID_CREDENTIALS');
+  }
+
   const passwordMatches = await bcrypt.compare(password, record.password_hash);
   if (!passwordMatches) {
     throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
@@ -70,6 +128,89 @@ export async function login({ email, password }, db = pool) {
   };
   const token = signAuthToken(user);
   return { user, token };
+}
+
+export async function loginWithGoogle(
+  { idToken, password },
+  db = pool,
+  verifyIdToken = defaultVerifyGoogleIdToken
+) {
+  if (!idToken || typeof idToken !== 'string') {
+    throw new AppError('Google ID token is required', 400, 'VALIDATION_ERROR');
+  }
+
+  const verifier = verifyIdToken || defaultVerifyGoogleIdToken;
+  let googleUser;
+  try {
+    googleUser = await verifier(idToken);
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    throw new AppError('Invalid Google ID token', 401, 'INVALID_GOOGLE_TOKEN');
+  }
+
+  if (!googleUser?.sub || !googleUser?.email) {
+    throw new AppError('Invalid Google ID token payload', 401, 'INVALID_GOOGLE_TOKEN');
+  }
+
+  const normalizedEmail = googleUser.email.trim().toLowerCase();
+
+  // 1. Existing user matched by immutable Google subject ID
+  const existingBySub = await findUserByGoogleSub(googleUser.sub, db);
+  if (existingBySub) {
+    const user = {
+      id: existingBySub.id,
+      name: existingBySub.name,
+      email: existingBySub.email,
+      created_at: existingBySub.created_at,
+    };
+    return { user, token: signAuthToken(user), created: false };
+  }
+
+  // 2. Existing password account with the same email -> require password before linking
+  const existingByEmail = await findUserByEmail(normalizedEmail, db);
+  if (existingByEmail) {
+    if (!password || typeof password !== 'string') {
+      throw new AppError(
+        'An account with this email already exists. Enter your password to link Google sign-in.',
+        409,
+        'LINK_ACCOUNT_PASSWORD_REQUIRED'
+      );
+    }
+
+    if (!existingByEmail.password_hash) {
+      throw new AppError('Account is already linked to another Google ID', 409, 'EMAIL_EXISTS');
+    }
+
+    const passwordMatches = await bcrypt.compare(password, existingByEmail.password_hash);
+    if (!passwordMatches) {
+      throw new AppError('Incorrect password for linking account', 401, 'INVALID_CREDENTIALS');
+    }
+
+    const linkedUser = await linkGoogleSub(
+      { userId: existingByEmail.id, googleSub: googleUser.sub },
+      db
+    );
+    return { user: linkedUser, token: signAuthToken(linkedUser), created: false };
+  }
+
+  // 3. Brand new Google user (password_hash = NULL)
+  try {
+    const user = await createUser(
+      {
+        name: googleUser.name || normalizedEmail.split('@')[0],
+        email: normalizedEmail,
+        passwordHash: null,
+        googleSub: googleUser.sub,
+      },
+      db
+    );
+    return { user, token: signAuthToken(user), created: true };
+  } catch (err) {
+    if (err.code === '23505') {
+      throw new AppError('Account conflict, please try signing in again', 409, 'EMAIL_EXISTS');
+    }
+    throw err;
+  }
 }
 
 export async function getCurrentUser(userId, db = pool) {

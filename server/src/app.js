@@ -7,9 +7,10 @@ import groupsRoutes from './features/groups/groups.routes.js';
 import expensesRoutes from './features/expenses/expenses.routes.js';
 import settlementsRoutes from './features/settlements/settlements.routes.js';
 
-export function createApp(db = pool) {
+export function createApp(db = pool, { verifyGoogleIdToken } = {}) {
   const app = express();
   app.locals.db = db;
+  app.locals.verifyGoogleIdToken = verifyGoogleIdToken;
 
   app.use(express.json());
   app.use(cookieParser());

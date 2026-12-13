@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { fetchCurrentUser, loginUser, logoutUser, registerUser } from './authApi.js';
+import { fetchCurrentUser, googleLoginUser, loginUser, logoutUser, registerUser } from './authApi.js';
 
 const AuthContext = createContext(null);
 
@@ -26,13 +26,19 @@ export function AuthProvider({ children }) {
     return data.user;
   }
 
+  async function loginWithGoogle(payload) {
+    const data = await googleLoginUser(payload);
+    setUser(data.user);
+    return data.user;
+  }
+
   async function logout() {
     await logoutUser();
     setUser(null);
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, register, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, register, login, loginWithGoogle, logout }}>
       {children}
     </AuthContext.Provider>
   );

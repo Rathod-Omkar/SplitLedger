@@ -33,6 +33,20 @@ export async function login(req, res, next) {
   }
 }
 
+export async function googleLogin(req, res, next) {
+  try {
+    const { user, token, created } = await authService.loginWithGoogle(
+      req.body,
+      req.app.locals.db,
+      req.app.locals.verifyGoogleIdToken
+    );
+    res.cookie(AUTH_COOKIE_NAME, token, getCookieOptions());
+    res.status(created ? 201 : 200).json({ user });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export function logout(req, res) {
   res.clearCookie(AUTH_COOKIE_NAME, { path: '/' });
   res.status(200).json({ ok: true });

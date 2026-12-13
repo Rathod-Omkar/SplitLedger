@@ -14,8 +14,8 @@ function uniqueEmail(prefix) {
   return `${prefix}.${crypto.randomUUID()}@example.com`;
 }
 
-async function startTestServer(db) {
-  const app = createApp(db);
+async function startTestServer(db, opts) {
+  const app = createApp(db, opts);
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
@@ -158,5 +158,125 @@ describe('Auth API (PostgreSQL test DB)', () => {
     assert.equal(logoutRes.status, 200);
     const cleared = logoutRes.headers.get('set-cookie');
     assert.ok(cleared?.includes('token=;'));
+  });
+});
+
+describe('Google Sign-In API (ID token verification & account linking)', () => {
+  let db;
+  let server;
+  let baseUrl;
+  let tokenMap;
+
+  before(async () => {
+    db = createPool(TEST_DB_URL);
+    tokenMap = new Map();
+    ({ server, baseUrl } = await startTestServer(db, {
+      verifyGoogleIdToken: async (idToken) => {
+        const payload = tokenMap.get(idToken);
+        if (!payload) {
+          throw new Error('Invalid token');
+        }
+        return payload;
+      },
+    }));
+  });
+
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await db.end();
+  });
+
+  it('creates a Google-only user with password_hash = NULL, ignores spoofed email in body, and sets JWT cookie', async () => {
+    const email = uniqueEmail('guser');
+    const sub = `google-sub-${crypto.randomUUID()}`;
+    tokenMap.set('tok-new', { sub, email, name: 'Google User' });
+
+    // Even if browser sends a spoofed email, server uses verified token's email
+    const res = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: 'tok-new', email: 'attacker@evil.com' }),
+    });
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.equal(body.user.email, email.toLowerCase());
+    assert.ok(res.headers.get('set-cookie')?.includes('HttpOnly'));
+
+    const row = await db.query(
+      'SELECT password_hash, google_sub FROM users WHERE id = $1',
+      [body.user.id]
+    );
+    assert.equal(row.rows[0].password_hash, null);
+    assert.equal(row.rows[0].google_sub, sub);
+
+    // Password login on Google-only account returns 401 cleanly
+    const pwRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'any-password' }),
+    });
+    assert.equal(pwRes.status, 401);
+
+    // Returning Google user is matched by google_sub (even if email in token changed)
+    tokenMap.set('tok-return', { sub, email: uniqueEmail('renamed'), name: 'Google User' });
+    const retRes = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: 'tok-return' }),
+    });
+    assert.equal(retRes.status, 200);
+    const retBody = await retRes.json();
+    assert.equal(retBody.user.id, body.user.id);
+  });
+
+  it('requires existing password before linking Google to a password account', async () => {
+    const email = uniqueEmail('pwuser');
+    const sub = `google-sub-${crypto.randomUUID()}`;
+    tokenMap.set('tok-link', { sub, email, name: 'PW User' });
+
+    await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'PW User', email, password: 'password123' }),
+    });
+
+    // Without password -> 409 LINK_ACCOUNT_PASSWORD_REQUIRED
+    const noPwRes = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: 'tok-link' }),
+    });
+    assert.equal(noPwRes.status, 409);
+    assert.equal((await noPwRes.json()).error.code, 'LINK_ACCOUNT_PASSWORD_REQUIRED');
+
+    // Wrong password -> 401
+    const wrongPwRes = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: 'tok-link', password: 'wrong-password' }),
+    });
+    assert.equal(wrongPwRes.status, 401);
+
+    // Correct password -> links google_sub and logs in
+    const okRes = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: 'tok-link', password: 'password123' }),
+    });
+    assert.equal(okRes.status, 200);
+    const okBody = await okRes.json();
+    assert.equal(okBody.user.email, email.toLowerCase());
+
+    const row = await db.query('SELECT google_sub FROM users WHERE id = $1', [okBody.user.id]);
+    assert.equal(row.rows[0].google_sub, sub);
+  });
+
+  it('rejects invalid Google ID token with 401', async () => {
+    const res = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: 'bad-token' }),
+    });
+    assert.equal(res.status, 401);
   });
 });
