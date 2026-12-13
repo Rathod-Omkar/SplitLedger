@@ -32,3 +32,41 @@ export async function create(req, res, next) {
     next(err);
   }
 }
+
+export async function edit(req, res, next) {
+  try {
+    const { description, totalPaise, paidByMemberId, splits, idempotencyKey } = req.body;
+    const { expense } = await expensesService.editExpense(
+      {
+        groupId: req.params.groupId,
+        expenseId: req.params.expenseId,
+        userId: req.user.id,
+        description,
+        totalPaise,
+        paidByMemberId,
+        splits,
+        idempotencyKey,
+      },
+      req.app.locals.db
+    );
+    res.json({ expense });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function remove(req, res, next) {
+  try {
+    const result = await expensesService.deleteExpense(
+      {
+        groupId: req.params.groupId,
+        expenseId: req.params.expenseId,
+        userId: req.user.id,
+      },
+      req.app.locals.db
+    );
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}

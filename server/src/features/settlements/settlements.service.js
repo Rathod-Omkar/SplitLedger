@@ -1,7 +1,7 @@
 import { pool, withTransaction } from '../../db/pool.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { assertPositivePaise, computePairwiseExpenseDebts, simplifyDebts } from '../../utils/money.js';
-import { listActiveMembers } from '../groups/groups.repository.js';
+import { listActiveMembers, lockGroupForUpdate } from '../groups/groups.repository.js';
 import { requireActiveMember } from '../groups/groups.service.js';
 import {
   findSettlementByIdempotencyKey,
@@ -54,13 +54,15 @@ export async function createSettlement(
     throw new AppError('idempotencyKey is required', 400, 'VALIDATION_ERROR');
   }
 
-  const activeMembers = await listActiveMembers(groupId, db);
-  const activeSet = new Set(activeMembers.map((m) => String(m.id)));
-  if (!activeSet.has(String(fromMemberId)) || !activeSet.has(String(toMemberId))) {
-    throw new AppError('Both settlement parties must be active group members', 400, 'INVALID_MEMBER');
-  }
-
   return withTransaction(async (tx) => {
+    await lockGroupForUpdate(groupId, tx);
+
+    const activeMembers = await listActiveMembers(groupId, tx);
+    const activeSet = new Set(activeMembers.map((m) => String(m.id)));
+    if (!activeSet.has(String(fromMemberId)) || !activeSet.has(String(toMemberId))) {
+      throw new AppError('Both settlement parties must be active group members', 400, 'INVALID_MEMBER');
+    }
+
     const inserted = await insertSettlementIfNew(
       {
         groupId,

@@ -8,5 +8,7 @@ router.use(authMiddleware);
 
 router.get('/', expensesController.list);
 router.post('/', expensesController.create);
+router.put('/:expenseId', expensesController.edit);
+router.delete('/:expenseId', expensesController.remove);
 
 export default router;

@@ -49,3 +49,35 @@ export async function addMember(req, res, next) {
     next(err);
   }
 }
+
+export async function remove(req, res, next) {
+  try {
+    const result = await groupsService.deleteGroupPermanently(
+      {
+        groupId: req.params.groupId,
+        userId: req.user.id,
+        confirmName: req.body?.confirmName,
+      },
+      req.app.locals.db
+    );
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function removeMember(req, res, next) {
+  try {
+    const result = await groupsService.removeMember(
+      {
+        groupId: req.params.groupId,
+        requesterId: req.user.id,
+        memberId: req.params.memberId,
+      },
+      req.app.locals.db
+    );
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}

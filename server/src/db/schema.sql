@@ -104,10 +104,13 @@ CREATE TABLE ledger_entries (
 
 CREATE INDEX ledger_entries_group_member_idx ON ledger_entries (group_id, member_id);
 
--- Append-only: block UPDATE, DELETE and TRUNCATE
+-- Append-only: block UPDATE and TRUNCATE always; allow DELETE only during group deletion
 CREATE FUNCTION block_ledger_changes() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+    IF TG_OP = 'DELETE' AND current_setting('app.allow_ledger_delete', true) = 'true' THEN
+        RETURN OLD;
+    END IF;
     RAISE EXCEPTION 'ledger_entries is append-only: % is not allowed', TG_OP;
 END;
 $$;

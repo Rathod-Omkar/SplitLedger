@@ -74,3 +74,94 @@ export async function listActiveMembers(groupId, db = pool) {
   );
   return rows;
 }
+
+export async function lockGroupForUpdate(groupId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT id, name, created_by, created_at
+     FROM groups
+     WHERE id = $1
+     FOR UPDATE`,
+    [groupId]
+  );
+  return rows[0] || null;
+}
+
+export async function enableLedgerDeleteInTx(tx) {
+  await tx.query(`SELECT set_config('app.allow_ledger_delete', 'true', true)`);
+}
+
+export async function findMemberByIdInGroup(groupId, memberId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT id, group_id, user_id, display_name, role, joined_at, left_at
+     FROM group_members
+     WHERE id = $1 AND group_id = $2`,
+    [memberId, groupId]
+  );
+  return rows[0] || null;
+}
+
+export async function getMemberBalanceInGroup(groupId, memberId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT COALESCE(SUM(amount_paise), 0)::bigint AS net_paise
+     FROM ledger_entries
+     WHERE group_id = $1 AND member_id = $2`,
+    [groupId, memberId]
+  );
+  return Number(rows[0].net_paise);
+}
+
+export async function memberHasAnyRecords(groupId, memberId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT (
+       EXISTS (
+         SELECT 1 FROM expenses
+         WHERE group_id = $1
+           AND (paid_by_member_id = $2 OR created_by_member_id = $2 OR voided_by_member_id = $2)
+       )
+       OR EXISTS (
+         SELECT 1 FROM expense_splits
+         WHERE group_id = $1 AND member_id = $2
+       )
+       OR EXISTS (
+         SELECT 1 FROM settlements
+         WHERE group_id = $1
+           AND (from_member_id = $2 OR to_member_id = $2 OR created_by_member_id = $2 OR voided_by_member_id = $2)
+       )
+       OR EXISTS (
+         SELECT 1 FROM ledger_entries
+         WHERE group_id = $1 AND member_id = $2
+       )
+     ) AS has_records`,
+    [groupId, memberId]
+  );
+  return rows[0].has_records;
+}
+
+export async function deleteMemberRow(groupId, memberId, db = pool) {
+  await db.query(
+    `DELETE FROM group_members
+     WHERE id = $1 AND group_id = $2`,
+    [memberId, groupId]
+  );
+}
+
+export async function softRemoveMemberRow(groupId, memberId, db = pool) {
+  await db.query(
+    `UPDATE group_members
+     SET left_at = now()
+     WHERE id = $1 AND group_id = $2`,
+    [memberId, groupId]
+  );
+}
+
+export async function deleteGroupAndAllRecords(groupId, tx, onBeforeGroupRowDelete) {
+  await tx.query(`DELETE FROM ledger_entries WHERE group_id = $1`, [groupId]);
+  await tx.query(`DELETE FROM expense_splits WHERE group_id = $1`, [groupId]);
+  await tx.query(`DELETE FROM expenses WHERE group_id = $1`, [groupId]);
+  await tx.query(`DELETE FROM settlements WHERE group_id = $1`, [groupId]);
+  await tx.query(`DELETE FROM group_members WHERE group_id = $1`, [groupId]);
+  if (onBeforeGroupRowDelete) {
+    await onBeforeGroupRowDelete(tx);
+  }
+  await tx.query(`DELETE FROM groups WHERE id = $1`, [groupId]);
+}
