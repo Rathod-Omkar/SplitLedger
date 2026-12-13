@@ -10,3 +10,16 @@ export function createGroupExpense(groupId, payload) {
     body: payload,
   });
 }
+
+export function editGroupExpense(groupId, expenseId, payload) {
+  return apiFetch(`/api/groups/${groupId}/expenses/${expenseId}`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export function deleteGroupExpense(groupId, expenseId) {
+  return apiFetch(`/api/groups/${groupId}/expenses/${expenseId}`, {
+    method: 'DELETE',
+  });
+}

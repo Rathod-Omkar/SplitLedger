@@ -21,3 +21,16 @@ export function addGroupMember(groupId, { displayName, email }) {
     body: { displayName, email },
   });
 }
+
+export function deleteGroup(groupId, confirmName) {
+  return apiFetch(`/api/groups/${groupId}`, {
+    method: 'DELETE',
+    body: { confirmName },
+  });
+}
+
+export function removeGroupMember(groupId, memberId) {
+  return apiFetch(`/api/groups/${groupId}/members/${memberId}`, {
+    method: 'DELETE',
+  });
+}

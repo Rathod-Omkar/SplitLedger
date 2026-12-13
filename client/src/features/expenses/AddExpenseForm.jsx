@@ -1,10 +1,17 @@
 import { useEffect, useState } from 'react';
-import { createGroupExpense } from './expensesApi.js';
+import { createGroupExpense, editGroupExpense } from './expensesApi.js';
 
 function rupeesToPaise(value) {
   const num = Number(value);
   if (!Number.isFinite(num) || num <= 0) return null;
   return Math.round(num * 100);
+}
+
+function formatRupees(paise) {
+  return `₹${(Math.abs(paise) / 100).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 }
 
 function splitEqually(totalPaise, memberIds) {
@@ -16,19 +23,59 @@ function splitEqually(totalPaise, memberIds) {
   }));
 }
 
-export function AddExpenseForm({ groupId, members, currentMemberId, onExpenseAdded, onBack }) {
-  const [description, setDescription] = useState('');
-  const [amountRupees, setAmountRupees] = useState('');
-  const [paidByMemberId, setPaidByMemberId] = useState(String(currentMemberId));
-  const [splitMode, setSplitMode] = useState('equal');
-  const [selectedIds, setSelectedIds] = useState(() => members.map((m) => String(m.id)));
-  const [exactRupees, setExactRupees] = useState({});
+function isEqualSplitExpense(expense) {
+  if (!expense?.splits?.length) return false;
+  const positiveShares = expense.splits
+    .map((s) => Number(s.share_paise))
+    .filter((n) => n > 0);
+  if (positiveShares.length === 0) return false;
+  const max = Math.max(...positiveShares);
+  const min = Math.min(...positiveShares);
+  return max - min <= 1;
+}
+
+export function AddExpenseForm({
+  groupId,
+  members,
+  currentMemberId,
+  initialExpense = null,
+  onExpenseAdded,
+  onBack,
+}) {
+  const isEditing = Boolean(initialExpense);
+  const [description, setDescription] = useState(initialExpense?.description ?? '');
+  const [amountRupees, setAmountRupees] = useState(
+    initialExpense ? (Number(initialExpense.total_paise) / 100).toFixed(2) : ''
+  );
+  const [paidByMemberId, setPaidByMemberId] = useState(
+    String(initialExpense?.paid_by_member_id ?? currentMemberId)
+  );
+  const [splitMode, setSplitMode] = useState(() =>
+    initialExpense ? (isEqualSplitExpense(initialExpense) ? 'equal' : 'exact') : 'equal'
+  );
+  const [selectedIds, setSelectedIds] = useState(() =>
+    initialExpense
+      ? initialExpense.splits
+          .filter((s) => Number(s.share_paise) > 0)
+          .map((s) => String(s.member_id))
+      : members.map((m) => String(m.id))
+  );
+  const [exactRupees, setExactRupees] = useState(() => {
+    if (!initialExpense) return {};
+    const map = {};
+    for (const s of initialExpense.splits) {
+      map[s.member_id] = (Number(s.share_paise) / 100).toFixed(2);
+    }
+    return map;
+  });
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    setSelectedIds(members.map((m) => String(m.id)));
-  }, [members]);
+    if (!initialExpense) {
+      setSelectedIds(members.map((m) => String(m.id)));
+    }
+  }, [members, initialExpense]);
 
   function toggleMember(id) {
     setSelectedIds((prev) =>
@@ -36,11 +83,36 @@ export function AddExpenseForm({ groupId, members, currentMemberId, onExpenseAdd
     );
   }
 
+  const totalPaise = rupeesToPaise(amountRupees);
+  const exactSplits = members.map((m) => ({
+    memberId: String(m.id),
+    sharePaise: Math.max(0, Math.round(Number(exactRupees[m.id] || 0) * 100)),
+  }));
+  const exactSumPaise = exactSplits.reduce((acc, s) => acc + s.sharePaise, 0);
+  const exactDiffPaise = (totalPaise ?? 0) - exactSumPaise;
+
+  const canSave =
+    !submitting &&
+    Boolean(totalPaise) &&
+    (splitMode === 'equal' ? selectedIds.length > 0 : exactDiffPaise === 0);
+
+  function handleFillEqualInExact() {
+    if (!totalPaise || members.length === 0) return;
+    const filled = splitEqually(
+      totalPaise,
+      members.map((m) => String(m.id))
+    );
+    const next = {};
+    for (const s of filled) {
+      next[s.memberId] = (s.sharePaise / 100).toFixed(2);
+    }
+    setExactRupees(next);
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
 
-    const totalPaise = rupeesToPaise(amountRupees);
     if (!totalPaise) {
       setError('Enter a valid positive amount');
       return;
@@ -54,17 +126,10 @@ export function AddExpenseForm({ groupId, members, currentMemberId, onExpenseAdd
       }
       splits = splitEqually(totalPaise, selectedIds);
     } else {
-      splits = members
-        .map((m) => ({
-          memberId: String(m.id),
-          sharePaise: Math.round(Number(exactRupees[m.id] || 0) * 100),
-        }))
-        .filter((s) => s.sharePaise >= 0);
-
-      const sum = splits.reduce((acc, s) => acc + s.sharePaise, 0);
-      if (sum !== totalPaise) {
+      splits = exactSplits;
+      if (exactSumPaise !== totalPaise) {
         setError(
-          `Exact splits (₹${(sum / 100).toFixed(2)}) must add up to ₹${(totalPaise / 100).toFixed(2)}`
+          `Exact splits (${formatRupees(exactSumPaise)}) must add up to ${formatRupees(totalPaise)}`
         );
         return;
       }
@@ -72,14 +137,16 @@ export function AddExpenseForm({ groupId, members, currentMemberId, onExpenseAdd
 
     setSubmitting(true);
     try {
-      const idempotencyKey = crypto.randomUUID();
-      const data = await createGroupExpense(groupId, {
+      const payload = {
         description,
         totalPaise,
         paidByMemberId,
         splits,
-        idempotencyKey,
-      });
+        idempotencyKey: crypto.randomUUID(),
+      };
+      const data = isEditing
+        ? await editGroupExpense(groupId, initialExpense.id, payload)
+        : await createGroupExpense(groupId, payload);
       setDescription('');
       setAmountRupees('');
       setExactRupees({});
@@ -93,6 +160,7 @@ export function AddExpenseForm({ groupId, members, currentMemberId, onExpenseAdd
 
   return (
     <form onSubmit={handleSubmit}>
+      <h2 style={{ marginTop: 0 }}>{isEditing ? 'Edit expense' : 'Add expense'}</h2>
       <div className="tabs">
         <button
           type="button"
@@ -171,7 +239,24 @@ export function AddExpenseForm({ groupId, members, currentMemberId, onExpenseAdd
         </div>
       ) : (
         <div className="form-group">
-          <label>Exact split per person</label>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '0.5rem',
+            }}
+          >
+            <label style={{ margin: 0 }}>Exact split per person</label>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={!totalPaise}
+              onClick={handleFillEqualInExact}
+            >
+              Split equally
+            </button>
+          </div>
           <div style={{ display: 'grid', gap: '0.5rem' }}>
             {members.map((m) => (
               <div
@@ -193,12 +278,33 @@ export function AddExpenseForm({ groupId, members, currentMemberId, onExpenseAdd
               </div>
             ))}
           </div>
+          {totalPaise && (
+            <div
+              style={{
+                marginTop: '0.6rem',
+                fontSize: '0.9rem',
+                fontWeight: 600,
+                color:
+                  exactDiffPaise === 0
+                    ? 'var(--success)'
+                    : exactDiffPaise < 0
+                      ? 'var(--danger)'
+                      : 'var(--muted)',
+              }}
+            >
+              {exactDiffPaise > 0
+                ? `${formatRupees(exactDiffPaise)} left to assign`
+                : exactDiffPaise < 0
+                  ? `${formatRupees(exactDiffPaise)} over`
+                  : 'Exact match'}
+            </div>
+          )}
         </div>
       )}
 
       <div style={{ display: 'grid', gap: '0.5rem', marginTop: '1rem' }}>
-        <button className="btn btn-primary" type="submit" disabled={submitting}>
-          {submitting ? 'Saving...' : 'Save'}
+        <button className="btn btn-primary" type="submit" disabled={!canSave}>
+          {submitting ? 'Saving...' : isEditing ? 'Save changes' : 'Save'}
         </button>
         {onBack && (
           <button type="button" className="btn btn-secondary" onClick={onBack}>

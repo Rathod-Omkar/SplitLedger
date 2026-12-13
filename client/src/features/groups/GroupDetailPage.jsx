@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { MoneyDisplay } from '../../components/MoneyDisplay.jsx';
 import { AddExpenseForm } from '../expenses/AddExpenseForm.jsx';
 import { ExpenseList } from '../expenses/ExpenseList.jsx';
-import { fetchGroupExpenses } from '../expenses/expensesApi.js';
+import { deleteGroupExpense, fetchGroupExpenses } from '../expenses/expensesApi.js';
 import { BalancesPanel } from '../settlements/BalancesPanel.jsx';
 import { SettlementList } from '../settlements/SettlementList.jsx';
 import { SettleUpForm } from '../settlements/SettleUpForm.jsx';
@@ -14,10 +14,11 @@ import {
   fetchPairwiseDebts,
   fetchSimplifiedDebts,
 } from '../settlements/settlementsApi.js';
-import { addGroupMember, fetchGroupDetails } from './groupsApi.js';
+import { addGroupMember, deleteGroup, fetchGroupDetails, removeGroupMember } from './groupsApi.js';
 
 export function GroupDetailPage() {
   const { groupId } = useParams();
+  const navigate = useNavigate();
   const [group, setGroup] = useState(null);
   const [members, setMembers] = useState([]);
   const [expenses, setExpenses] = useState([]);
@@ -28,15 +29,22 @@ export function GroupDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Screen view: 'overview' | 'add-expense' | 'details' | 'settle'
+  // Screen view: 'overview' | 'add-expense' | 'edit-expense' | 'details' | 'settle'
   const [view, setView] = useState('overview');
+  const [editingExpense, setEditingExpense] = useState(null);
   const [showMembers, setShowMembers] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
   const [settlingIdx, setSettlingIdx] = useState(null);
+  const [expenseError, setExpenseError] = useState('');
 
   const [memberName, setMemberName] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
   const [memberError, setMemberError] = useState('');
   const [adding, setAdding] = useState(false);
+
+  const [confirmDeleteName, setConfirmDeleteName] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   function refreshFinancials() {
     return Promise.all([
@@ -119,6 +127,46 @@ export function GroupDetailPage() {
     }
   }
 
+  async function handleDeleteGroup(e) {
+    e.preventDefault();
+    setDeleteError('');
+    setDeleting(true);
+    try {
+      await deleteGroup(groupId, confirmDeleteName);
+      navigate('/groups');
+    } catch (err) {
+      setDeleteError(err.message);
+      setDeleting(false);
+    }
+  }
+
+  async function handleRemoveMember(member) {
+    if (!window.confirm(`Remove ${member.display_name} from this group?`)) {
+      return;
+    }
+    setMemberError('');
+    try {
+      await removeGroupMember(groupId, member.id);
+      setMembers((prev) => prev.filter((m) => m.id !== member.id));
+      await refreshFinancials();
+    } catch (err) {
+      setMemberError(err.message);
+    }
+  }
+
+  async function handleDeleteExpense(expense) {
+    if (!window.confirm(`Delete expense "${expense.description}"?`)) {
+      return;
+    }
+    setExpenseError('');
+    try {
+      await deleteGroupExpense(groupId, expense.id);
+      await refreshFinancials();
+    } catch (err) {
+      setExpenseError(err.message);
+    }
+  }
+
   if (loading) return <p>Loading group...</p>;
   if (error) {
     return (
@@ -141,6 +189,28 @@ export function GroupDetailPage() {
             setView('overview');
           }}
           onBack={() => setView('overview')}
+        />
+      </div>
+    );
+  }
+
+  if (view === 'edit-expense' && editingExpense) {
+    return (
+      <div className="card">
+        <AddExpenseForm
+          groupId={groupId}
+          members={members}
+          currentMemberId={group.member_id}
+          initialExpense={editingExpense}
+          onExpenseAdded={async () => {
+            await refreshFinancials();
+            setEditingExpense(null);
+            setView('overview');
+          }}
+          onBack={() => {
+            setEditingExpense(null);
+            setView('overview');
+          }}
         />
       </div>
     );
@@ -198,33 +268,113 @@ export function GroupDetailPage() {
             {members.map((m) => m.display_name).join(' · ')}
           </div>
         </div>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={() => setShowMembers((v) => !v)}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'stretch',
+            gap: '0.4rem',
+            minWidth: '120px',
+          }}
         >
-          {showMembers ? 'Hide members' : 'Members'}
-        </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ width: '100%', textAlign: 'center' }}
+            onClick={() => setShowMembers((v) => !v)}
+          >
+            {showMembers ? 'Hide members' : 'Members'}
+          </button>
+          {group.role === 'admin' && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{
+                width: '100%',
+                textAlign: 'center',
+                color: 'var(--danger)',
+                borderColor: '#fecaca',
+              }}
+              onClick={() => {
+                setShowDelete((v) => !v);
+                setConfirmDeleteName('');
+                setDeleteError('');
+              }}
+            >
+              {showDelete ? 'Cancel' : 'Delete'}
+            </button>
+          )}
+        </div>
       </div>
+
+      {showDelete && group.role === 'admin' && (
+        <section className="card" style={{ borderColor: '#fecaca' }}>
+          <h3 style={{ marginTop: 0, color: 'var(--danger)' }}>Delete group permanently</h3>
+          <p style={{ fontSize: '0.9rem', color: 'var(--muted)', marginTop: 0 }}>
+            This permanently deletes the group and all its expenses, settlements, and ledger
+            history. This cannot be undone, and is only allowed when all balances are zero.
+          </p>
+          {deleteError && <div className="error-banner">{deleteError}</div>}
+          <form onSubmit={handleDeleteGroup}>
+            <div className="form-group">
+              <label htmlFor="confirm-delete-group">
+                Type <strong>{group.name}</strong> to confirm
+              </label>
+              <input
+                id="confirm-delete-group"
+                type="text"
+                value={confirmDeleteName}
+                onChange={(e) => setConfirmDeleteName(e.target.value)}
+                placeholder={group.name}
+              />
+            </div>
+            <button
+              type="submit"
+              className="btn"
+              disabled={deleting || confirmDeleteName.trim() !== group.name}
+              style={{
+                width: '100%',
+                background: 'var(--danger)',
+                color: '#fff',
+                opacity: deleting || confirmDeleteName.trim() !== group.name ? 0.5 : 1,
+              }}
+            >
+              {deleting ? 'Deleting...' : 'Delete group permanently'}
+            </button>
+          </form>
+        </section>
+      )}
 
       {showMembers && (
         <section className="card">
           <h3 style={{ marginTop: 0 }}>Members ({members.length})</h3>
-          <ul style={{ paddingLeft: '1.25rem', marginBottom: '1rem' }}>
+          {memberError && <div className="error-banner">{memberError}</div>}
+          <div style={{ marginBottom: '1rem' }}>
             {members.map((m) => (
-              <li key={m.id} style={{ marginBottom: '0.35rem' }}>
-                <strong>{m.display_name}</strong>{' '}
-                <span style={{ color: 'var(--muted)', fontSize: '0.88rem' }}>
-                  ({m.email ? m.email : 'no account yet'}) — {m.role}
-                </span>
-              </li>
+              <div key={m.id} className="row-item">
+                <div>
+                  <strong>{m.display_name}</strong>{' '}
+                  <span style={{ color: 'var(--muted)', fontSize: '0.88rem' }}>
+                    ({m.email ? m.email : 'no account yet'}) — {m.role}
+                  </span>
+                </div>
+                {group.role === 'admin' && String(m.id) !== String(group.member_id) && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ color: 'var(--danger)', borderColor: '#fecaca' }}
+                    onClick={() => handleRemoveMember(m)}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
             ))}
-          </ul>
+          </div>
 
           {group.role === 'admin' && (
             <form onSubmit={handleAddMember}>
               <h4 style={{ margin: '0 0 0.5rem' }}>Add friend</h4>
-              {memberError && <div className="error-banner">{memberError}</div>}
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                 <input
                   type="text"
@@ -275,7 +425,17 @@ export function GroupDetailPage() {
 
       <section className="card">
         <h3 style={{ marginTop: 0 }}>All Expenses</h3>
-        <ExpenseList expenses={expenses} />
+        {expenseError && <div className="error-banner">{expenseError}</div>}
+        <ExpenseList
+          expenses={expenses}
+          isAdmin={group.role === 'admin'}
+          currentMemberId={group.member_id}
+          onEdit={(exp) => {
+            setEditingExpense(exp);
+            setView('edit-expense');
+          }}
+          onDelete={handleDeleteExpense}
+        />
       </section>
 
       <section className="card">
