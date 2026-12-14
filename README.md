@@ -1,37 +1,36 @@
 # SplitLedger
 
-SplitLedger is a full-stack expense-sharing application for tracking shared purchases, group balances, and settlements. It uses PostgreSQL integer paise for money calculations and records expenses and settlements as append-only ledger entries.
-
-## Tech Stack
-
-- PostgreSQL
-- Node.js and Express
-- React and Vite
-- JWT authentication with an HTTP-only cookie
-- Node.js built-in test runner
+SplitLedger is a full-stack expense-sharing application for groups. It tracks shared
+expenses, exact paise-based balances, settlements, and simplified debts using
+PostgreSQL and an append-only ledger.
 
 ## Features
 
-Implemented:
-
-- User registration, login, logout, and current-user lookup
-- Group creation and member listing
-- Adding group members
+- Email/password registration and login
+- Google sign-in with account linking
+- Profile name and password updates
+- JWT authentication stored in an HTTP-only cookie
+- Group creation, deletion, and member management
+- Accountless group members identified by display name
 - Expenses with exact integer-paise splits
-- Group balances calculated from ledger entries
-- Direct and simplified debt calculations
-- Recording and listing settlements
-- Adding accountless members to a group
-- Append-only ledger entries, with a schema ready for reversals
-- Idempotency keys for duplicate expense and settlement prevention
+- Expense editing and deletion through reversing ledger entries
+- Direct balances and pairwise debt calculations
+- Simplified debt calculations
+- Settlement recording and history
+- Idempotency keys for expense and settlement writes
+- Admin, member, and group-access authorization checks
 
-Planned:
+PWA installation and a demo account are not implemented yet.
 
-- Member invitations and invite claiming
-- Leaving or removing members
-- Voiding expenses and settlements
-- PWA installation and deployment
-- Demo account
+## Tech Stack
+
+| Area | Technology |
+| --- | --- |
+| Database | PostgreSQL |
+| API | Node.js, Express |
+| Frontend | React, Vite, React Router |
+| Authentication | JWT cookies, Firebase Admin/Google sign-in |
+| Tests | Node.js built-in test runner |
 
 ## Project Structure
 
@@ -39,106 +38,120 @@ Planned:
 SplitLedger/
 ├── client/
 │   ├── src/
-│   │   ├── api/
-│   │   ├── components/
-│   │   └── features/
-│   │       ├── auth/
-│   │       ├── expenses/
-│   │       ├── groups/
-│   │       └── settlements/
-│   ├── index.html
+│   │   ├── api/                 # Shared API request helper
+│   │   ├── components/          # Shared React components
+│   │   └── features/            # auth, groups, expenses, settlements
+│   ├── .env.example
 │   ├── package.json
+│   ├── vercel.json
 │   └── vite.config.js
 └── server/
     ├── src/
-    │   ├── db/
-    │   ├── features/
-    │   │   ├── auth/
-    │   │   ├── expenses/
-    │   │   ├── groups/
-    │   │   └── settlements/
-    │   ├── middleware/
-    │   └── utils/
+    │   ├── db/                  # Schema, migrations, and PostgreSQL pool
+    │   ├── features/            # Feature routes, controllers, services, repositories
+    │   ├── middleware/          # Authentication and error handling
+    │   └── utils/               # Money helpers
     ├── tests/
     ├── .env.example
     └── package.json
 ```
 
-The server is grouped by feature. Each feature uses routes, controllers, services, and repositories to keep HTTP handling, business rules, and SQL separate.
+The server separates HTTP routes, business rules, and database queries within each
+feature. The client follows the same feature grouping and keeps API calls in feature
+folders.
 
 ## Database Schema
 
-The PostgreSQL schema is in `server/src/db/schema.sql`.
-
-Main tables:
+The SQL schema is at `server/src/db/schema.sql`. Existing databases should also apply
+the files in `server/src/db/migrations/`.
 
 | Table | Purpose |
 | --- | --- |
-| `users` | Registered accounts and password hashes |
+| `users` | Password or Google-linked accounts |
 | `groups` | Expense groups |
-| `group_members` | Users or accountless members belonging to groups |
-| `expenses` | Purchases and who paid |
-| `expense_splits` | Each member's share of an expense |
-| `settlements` | Direct payments between members |
+| `group_members` | Registered or accountless members |
+| `expenses` | Purchases and the member who paid |
+| `expense_splits` | Each member's exact share |
+| `settlements` | Payments from one member to another |
 | `ledger_entries` | Append-only balance changes |
 
 Important rules:
 
-- Money is stored as `BIGINT` paise; do not use floating-point values.
-- Expense splits must add exactly to the expense total.
-- Ledger updates and deletes are blocked by database triggers.
-- Corrections must be represented as reversing ledger entries.
-- Expenses and settlements are written with their splits or ledger entries in transactions.
-- Service code ensures group balances add to zero.
+- Store money as `BIGINT` paise (`100` paise = `Rs 1`).
+- Never calculate or persist money using floating-point values.
+- Expense splits must add exactly to `total_paise`.
+- Ledger rows cannot be updated or deleted; corrections use reversing entries.
+- Expenses and settlements, including ledger changes, are written in transactions.
+- Group rows are locked for balance-changing operations.
+- Balances in one group must add to zero.
 
 ## Prerequisites
 
-- Node.js 20.19+ or 22.12+
-- npm
+- Node.js and npm
 - PostgreSQL
+- A Firebase project for Google sign-in
 
 ## Environment Setup
 
-Create `server/.env` from the example file:
+Create the server environment file:
 
 ```bash
 cd server
 cp .env.example .env
 ```
 
-Set at least:
+Configure `server/.env`:
 
 ```env
+PORT=3001
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/split_expense
 TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/split_expense_test
 JWT_SECRET=replace-with-a-long-random-secret
-PORT=3001
+FIREBASE_PROJECT_ID=your-firebase-project-id
 NODE_ENV=development
 ```
 
-Keep `.env` out of Git and use a separate test database.
+Firebase Admin also needs credentials available to the server process, such as
+`GOOGLE_APPLICATION_CREDENTIALS` for a service-account JSON file, or the hosting
+provider's application credentials.
+
+Create the client environment file:
+
+```bash
+cd ../client
+cp .env.example .env
+```
+
+```env
+VITE_FIREBASE_API_KEY=your-firebase-api-key
+VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=your-firebase-project-id
+VITE_FIREBASE_APP_ID=your-firebase-app-id
+```
+
+Do not commit `.env` files or credentials.
 
 ## Database Setup
 
-Create the application database, then run the schema once:
+Create the application and test databases:
 
 ```bash
 createdb -U postgres split_expense
-psql -U postgres -d split_expense -f server/src/db/schema.sql
-```
-
-For tests, create a separate database:
-
-```bash
 createdb -U postgres split_expense_test
+psql -U postgres -d split_expense -f server/src/db/schema.sql
 psql -U postgres -d split_expense_test -f server/src/db/schema.sql
 ```
 
-When using the example PostgreSQL URL from `server/.env.example`, PostgreSQL must allow the `postgres` user to connect with password `postgres`.
+For an existing database, run each migration once in filename order:
+
+```bash
+psql -U postgres -d split_expense -f server/src/db/migrations/001_allow_group_delete_ledger.sql
+psql -U postgres -d split_expense -f server/src/db/migrations/002_google_auth.sql
+```
 
 ## Install and Run
 
-Install server dependencies:
+Start the API:
 
 ```bash
 cd server
@@ -146,9 +159,13 @@ npm install
 npm run dev
 ```
 
-The API starts at `http://localhost:3001`.
+The API runs at `http://localhost:3001`. For production-style startup, use:
 
-In another terminal, install and start the client:
+```bash
+npm start
+```
+
+In another terminal, start the React app:
 
 ```bash
 cd client
@@ -160,38 +177,57 @@ Open `http://localhost:5173`. Vite proxies `/api` requests to the Express server
 
 ## API Overview
 
-All group and ledger operations require authentication.
+All endpoints except registration, login, Google login, logout, and health are
+authenticated with the HTTP-only JWT cookie.
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `POST` | `/api/auth/register` | Create an account |
-| `POST` | `/api/auth/login` | Log in |
-| `POST` | `/api/auth/logout` | Log out |
+| `GET` | `/api/health` | API health check |
+| `POST` | `/api/auth/register` | Register with email and password |
+| `POST` | `/api/auth/login` | Log in with email and password |
+| `POST` | `/api/auth/google` | Log in or link with Google |
+| `POST` | `/api/auth/logout` | Clear the authentication cookie |
 | `GET` | `/api/auth/me` | Get the current user |
+| `PATCH` | `/api/auth/profile` | Update the display name |
+| `PUT` | `/api/auth/password` | Change the password |
 | `GET` | `/api/groups` | List accessible groups |
 | `POST` | `/api/groups` | Create a group |
 | `GET` | `/api/groups/:groupId` | Get group details |
+| `DELETE` | `/api/groups/:groupId` | Delete a group |
 | `POST` | `/api/groups/:groupId/members` | Add a member |
+| `DELETE` | `/api/groups/:groupId/members/:memberId` | Remove a member |
 | `GET` | `/api/groups/:groupId/expenses` | List expenses |
 | `POST` | `/api/groups/:groupId/expenses` | Add an expense |
+| `PUT` | `/api/groups/:groupId/expenses/:expenseId` | Edit an expense |
+| `DELETE` | `/api/groups/:groupId/expenses/:expenseId` | Delete/void an expense |
 | `GET` | `/api/groups/:groupId/balances` | Get member balances |
-| `GET` | `/api/groups/:groupId/pairwise-debts` | Get direct debts |
+| `GET` | `/api/groups/:groupId/pairwise-debts` | Get direct debtor-creditor debts |
 | `GET` | `/api/groups/:groupId/simplified-debts` | Get simplified debts |
 | `GET` | `/api/groups/:groupId/settlements` | List settlements |
 | `POST` | `/api/groups/:groupId/settlements` | Record a settlement |
 
 ## Tests
 
-From `server/`:
+Create the test database and apply `server/src/db/schema.sql`, then run:
 
 ```bash
+cd server
 npm test
 ```
 
-The test suite covers authentication, groups, expense splits, balances, settlements, pairwise debts, and simplified debts.
+The suite covers authentication, Google account linking, permissions, groups,
+expenses, exact splits, ledger balances, settlements, pairwise debts, and simplified
+debts.
 
-## Development Notes
+## Production Build
 
-- Use `npm run dev` in `server/` for automatic server restarts.
-- Use `npm run dev` in `client/` for Vite hot reloading.
-- Run `npm run build` in `client/` to create a production bundle.
+Build the client:
+
+```bash
+cd client
+npm run build
+npm run preview
+```
+
+`client/vercel.json` configures a single-page app and proxies `/api/*` requests to the
+configured Render API. Update the destination URL before using it with another backend.
