@@ -26,7 +26,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="card">
+    <div className="card auth-card">
       <h1>Log in</h1>
       {error && <div className="error-banner">{error}</div>}
       <form onSubmit={handleSubmit}>
@@ -56,7 +56,7 @@ export function LoginPage() {
           {submitting ? 'Logging in...' : 'Log in'}
         </button>
       </form>
-      <GoogleSignInButton onError={setError} />
+      <GoogleSignInButton mode="login" onError={setError} />
       <p style={{ marginTop: '1rem', fontSize: '0.9rem' }}>
         New here? <Link to="/register">Create an account</Link>
       </p>

@@ -87,11 +87,12 @@ export function GroupsPage() {
                     handleAddChip();
                   }
                 }}
-                style={{ flex: 1 }}
+                style={{ flex: 1, minWidth: 0 }}
               />
               <button
                 type="button"
                 className="btn btn-secondary"
+                style={{ flexShrink: 0 }}
                 onClick={handleAddChip}
               >
                 Add

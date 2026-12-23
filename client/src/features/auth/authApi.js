@@ -14,10 +14,10 @@ export function loginUser({ email, password }) {
   });
 }
 
-export function googleLoginUser({ idToken, password }) {
+export function googleLoginUser({ idToken, password, mode }) {
   return apiFetch('/api/auth/google', {
     method: 'POST',
-    body: { idToken, password },
+    body: { idToken, password, mode },
   });
 }
 

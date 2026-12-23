@@ -27,7 +27,7 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="card">
+    <div className="card auth-card">
       <h1>Create account</h1>
       {error && <div className="error-banner">{error}</div>}
       <form onSubmit={handleSubmit}>
@@ -70,7 +70,7 @@ export function RegisterPage() {
           {submitting ? 'Creating account...' : 'Sign up'}
         </button>
       </form>
-      <GoogleSignInButton onError={setError} />
+      <GoogleSignInButton mode="register" onError={setError} />
       <p style={{ marginTop: '1rem', fontSize: '0.9rem' }}>
         Already have an account? <Link to="/login">Log in</Link>
       </p>

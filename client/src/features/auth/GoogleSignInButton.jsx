@@ -20,7 +20,7 @@ function getFirebaseClientAuth() {
   return getAuth(app);
 }
 
-export function GoogleSignInButton({ onError }) {
+export function GoogleSignInButton({ mode = 'register', onError }) {
   const { loginWithGoogle } = useAuth();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
@@ -38,7 +38,7 @@ export function GoogleSignInButton({ onError }) {
       const idToken = await result.user.getIdToken();
 
       try {
-        await loginWithGoogle({ idToken });
+        await loginWithGoogle({ idToken, mode });
         navigate('/groups');
       } catch (err) {
         if (err.code === 'LINK_ACCOUNT_PASSWORD_REQUIRED') {
@@ -60,7 +60,7 @@ export function GoogleSignInButton({ onError }) {
     onError?.('');
     setLinking(true);
     try {
-      await loginWithGoogle({ idToken: pendingToken, password: linkPassword });
+      await loginWithGoogle({ idToken: pendingToken, password: linkPassword, mode });
       navigate('/groups');
     } catch (err) {
       onError?.(err.message);

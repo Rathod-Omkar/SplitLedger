@@ -261,9 +261,9 @@ export function GroupDetailPage() {
         </Link>
       </p>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', marginBottom: '1rem' }}>
-        <div>
-          <h1 style={{ margin: '0 0 0.25rem' }}>{group.name}</h1>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', marginBottom: '1rem' }}>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <h1 style={{ margin: '0 0 0.25rem', wordBreak: 'break-word' }}>{group.name}</h1>
           <div style={{ color: 'var(--muted)', fontSize: '0.9rem' }}>
             {members.map((m) => m.display_name).join(' · ')}
           </div>

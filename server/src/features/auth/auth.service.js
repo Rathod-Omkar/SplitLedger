@@ -140,7 +140,7 @@ export async function login({ email, password }, db = pool) {
 }
 
 export async function loginWithGoogle(
-  { idToken, password },
+  { idToken, password, mode = 'register' },
   db = pool,
   verifyIdToken = defaultVerifyGoogleIdToken
 ) {
@@ -197,7 +197,15 @@ export async function loginWithGoogle(
     return { user: linkedUser, token: signAuthToken(linkedUser), created: false };
   }
 
-  // 3. Brand new Google user (password_hash = NULL)
+  // 3. Brand new Google user
+  if (mode === 'login') {
+    throw new AppError(
+      'No account found for this Google account. Please sign up first.',
+      404,
+      'ACCOUNT_NOT_FOUND'
+    );
+  }
+
   try {
     const user = await createUser(
       {

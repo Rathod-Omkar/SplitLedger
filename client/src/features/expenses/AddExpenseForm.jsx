@@ -224,7 +224,7 @@ export function AddExpenseForm({
       {splitMode === 'equal' ? (
         <div className="form-group">
           <label>For</label>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.5rem' }}>
             {members.map((m) => (
               <label key={m.id} style={{ fontWeight: 400, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                 <input

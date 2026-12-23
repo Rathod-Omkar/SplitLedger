@@ -280,6 +280,21 @@ describe('Google Sign-In API (ID token verification & account linking)', () => {
     assert.equal(res.status, 401);
   });
 
+  it('returns 404 ACCOUNT_NOT_FOUND on Google login when user has not signed up yet', async () => {
+    const email = uniqueEmail('nosignup');
+    const sub = `google-sub-${crypto.randomUUID()}`;
+    tokenMap.set('tok-nosignup', { sub, email, name: 'No Signup' });
+
+    const res = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: 'tok-nosignup', mode: 'login' }),
+    });
+    assert.equal(res.status, 404);
+    const body = await res.json();
+    assert.equal(body.error.code, 'ACCOUNT_NOT_FOUND');
+  });
+
   it('updates own profile name across groups, ignores spoofed userId, and changes password', async () => {
     const email = uniqueEmail('prof');
     const otherEmail = uniqueEmail('other');
