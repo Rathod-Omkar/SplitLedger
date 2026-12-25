@@ -43,7 +43,7 @@ export function Navbar() {
               title={dark ? 'Light mode' : 'Dark mode'}
               onClick={() => setDark((d) => !d)}
             >
-              <i className={dark ? 'fa-solid fa-sun' : 'fa-solid fa-moon'} />
+              <i className={dark ? 'fa-solid fa-sun' : 'fa-solid fa-moon'} aria-hidden="true" />
             </button>
             <div className="profile-menu" ref={menuRef}>
               <button
@@ -54,7 +54,7 @@ export function Navbar() {
                 title={user.name}
                 onClick={() => setMenuOpen((o) => !o)}
               >
-                <i className="fa-solid fa-circle-user" style={{ fontSize: '1.25rem' }} />
+                <i className="fa-solid fa-circle-user" style={{ fontSize: '1.25rem' }} aria-hidden="true" />
               </button>
               {menuOpen && (
                 <div className="profile-dropdown">
@@ -98,7 +98,7 @@ export function Navbar() {
               title={dark ? 'Light mode' : 'Dark mode'}
               onClick={() => setDark((d) => !d)}
             >
-              <i className={dark ? 'fa-solid fa-sun' : 'fa-solid fa-moon'} />
+              <i className={dark ? 'fa-solid fa-sun' : 'fa-solid fa-moon'} aria-hidden="true" />
             </button>
             <Link className="nav-item" to="/login">
               Log in

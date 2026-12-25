@@ -17,7 +17,7 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       await login({ email, password });
-      navigate('/groups');
+      navigate('/groups', { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {

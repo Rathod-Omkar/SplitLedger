@@ -12,21 +12,24 @@ export function SettleUpForm({ groupId, members, currentMemberId, onSettled }) {
   const [submitting, setSubmitting] = useState(false);
 
   if (members.length < 2) {
-    return <p style={{ color: 'var(--muted)' }}>Add another member to record a settlement.</p>;
+    return <p className="hint-text">Add another member to record a settlement.</p>;
+  }
+
+  const num = Number(amountRupees);
+  const amountPaise = Number.isFinite(num) && num > 0 ? Math.round(num * 100) : null;
+
+  let disabledReason = '';
+  if (!amountPaise) {
+    disabledReason = 'Enter an amount';
+  } else if (fromMemberId === toMemberId) {
+    disabledReason = 'Payer and receiver must be different';
   }
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
-
-    const num = Number(amountRupees);
-    const amountPaise = Number.isFinite(num) && num > 0 ? Math.round(num * 100) : null;
-    if (!amountPaise) {
-      setError('Enter a valid positive amount');
-      return;
-    }
-    if (fromMemberId === toMemberId) {
-      setError('Payer and receiver must be different');
+    if (disabledReason) {
+      setError(disabledReason);
       return;
     }
 
@@ -59,12 +62,6 @@ export function SettleUpForm({ groupId, members, currentMemberId, onSettled }) {
             id="settle-from"
             value={fromMemberId}
             onChange={(e) => setFromMemberId(e.target.value)}
-            style={{
-              padding: '0.6rem 0.75rem',
-              border: '1px solid var(--border)',
-              borderRadius: '6px',
-              fontSize: '1rem',
-            }}
           >
             {members.map((m) => (
               <option key={m.id} value={String(m.id)}>
@@ -80,12 +77,6 @@ export function SettleUpForm({ groupId, members, currentMemberId, onSettled }) {
             id="settle-to"
             value={toMemberId}
             onChange={(e) => setToMemberId(e.target.value)}
-            style={{
-              padding: '0.6rem 0.75rem',
-              border: '1px solid var(--border)',
-              borderRadius: '6px',
-              fontSize: '1rem',
-            }}
           >
             {members.map((m) => (
               <option key={m.id} value={String(m.id)}>
@@ -95,23 +86,39 @@ export function SettleUpForm({ groupId, members, currentMemberId, onSettled }) {
           </select>
         </div>
 
-        <div className="form-group" style={{ flex: '1 1 120px' }}>
-          <label htmlFor="settle-amount">Amount (₹)</label>
-          <input
-            id="settle-amount"
-            type="number"
-            step="0.01"
-            min="0.01"
-            required
-            value={amountRupees}
-            onChange={(e) => setAmountRupees(e.target.value)}
-          />
+        <div className="form-group" style={{ flex: '1 1 140px' }}>
+          <label htmlFor="settle-amount">Amount</label>
+          <div className="amount-input-wrap">
+            <span className="amount-prefix" aria-hidden="true">
+              ₹
+            </span>
+            <input
+              id="settle-amount"
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0.01"
+              required
+              placeholder="0.00"
+              value={amountRupees}
+              onChange={(e) => setAmountRupees(e.target.value)}
+            />
+          </div>
         </div>
       </div>
 
-      <button className="btn btn-primary" type="submit" disabled={submitting}>
+      <button
+        className="btn btn-primary"
+        type="submit"
+        disabled={submitting || Boolean(disabledReason)}
+      >
         {submitting ? 'Recording...' : 'Record settlement'}
       </button>
+      {!submitting && disabledReason && (
+        <p className="hint-text" style={{ textAlign: 'center', marginTop: '0.5rem' }}>
+          {disabledReason}
+        </p>
+      )}
     </form>
   );
 }

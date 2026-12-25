@@ -1,6 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Navbar } from './components/Navbar.jsx';
-import { ProtectedRoute } from './components/ProtectedRoute.jsx';
+import { ProtectedRoute, PublicOnlyRoute } from './components/ProtectedRoute.jsx';
 import { AuthProvider } from './features/auth/AuthContext.jsx';
 import { LoginPage } from './features/auth/LoginPage.jsx';
 import { ProfilePage } from './features/auth/ProfilePage.jsx';
@@ -16,8 +16,22 @@ export default function App() {
           <Navbar />
           <main className="container">
             <Routes>
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<RegisterPage />} />
+              <Route
+                path="/login"
+                element={
+                  <PublicOnlyRoute>
+                    <LoginPage />
+                  </PublicOnlyRoute>
+                }
+              />
+              <Route
+                path="/register"
+                element={
+                  <PublicOnlyRoute>
+                    <RegisterPage />
+                  </PublicOnlyRoute>
+                }
+              />
               <Route
                 path="/profile"
                 element={

@@ -43,7 +43,12 @@ export async function findMembership(groupId, userId, db = pool) {
 
 export async function listGroupsForUser(userId, db = pool) {
   const { rows } = await db.query(
-    `SELECT g.id, g.name, g.created_by, g.created_at, gm.role, gm.id AS member_id
+    `SELECT g.id, g.name, g.created_by, g.created_at, gm.role, gm.id AS member_id,
+            COALESCE((
+              SELECT SUM(le.amount_paise)
+              FROM ledger_entries le
+              WHERE le.group_id = g.id AND le.member_id = gm.id
+            ), 0)::bigint AS net_paise
      FROM groups g
      JOIN group_members gm ON gm.group_id = g.id
      WHERE gm.user_id = $1 AND gm.left_at IS NULL

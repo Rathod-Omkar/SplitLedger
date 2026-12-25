@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { MoneyDisplay } from '../../components/MoneyDisplay.jsx';
 import { AddExpenseForm } from '../expenses/AddExpenseForm.jsx';
@@ -33,9 +33,13 @@ export function GroupDetailPage() {
   const [view, setView] = useState('overview');
   const [editingExpense, setEditingExpense] = useState(null);
   const [showMembers, setShowMembers] = useState(false);
-  const [showDelete, setShowDelete] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const moreMenuRef = useRef(null);
+
   const [settlingIdx, setSettlingIdx] = useState(null);
   const [expenseError, setExpenseError] = useState('');
+  const [toast, setToast] = useState(null);
 
   const [memberName, setMemberName] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
@@ -45,6 +49,27 @@ export function GroupDetailPage() {
   const [confirmDeleteName, setConfirmDeleteName] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [deleting, setDeleting] = useState(false);
+
+  function showToast(message, type = 'success') {
+    setToast({ message, type });
+  }
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), 3000);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    function handleOutside(e) {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target)) {
+        setMoreMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [moreMenuOpen]);
 
   function refreshFinancials() {
     return Promise.all([
@@ -105,6 +130,7 @@ export function GroupDetailPage() {
       setMemberEmail('');
       const balData = await fetchGroupBalances(groupId);
       setBalances(balData.balances);
+      showToast(`Added ${data.member.display_name}`);
     } catch (err) {
       setMemberError(err.message);
     } finally {
@@ -122,6 +148,9 @@ export function GroupDetailPage() {
         idempotencyKey: crypto.randomUUID(),
       });
       await refreshFinancials();
+      showToast('Settlement recorded');
+    } catch (err) {
+      showToast(err.message, 'error');
     } finally {
       setSettlingIdx(null);
     }
@@ -133,7 +162,7 @@ export function GroupDetailPage() {
     setDeleting(true);
     try {
       await deleteGroup(groupId, confirmDeleteName);
-      navigate('/groups');
+      navigate('/groups', { replace: true });
     } catch (err) {
       setDeleteError(err.message);
       setDeleting(false);
@@ -149,6 +178,7 @@ export function GroupDetailPage() {
       await removeGroupMember(groupId, member.id);
       setMembers((prev) => prev.filter((m) => m.id !== member.id));
       await refreshFinancials();
+      showToast(`Removed ${member.display_name}`);
     } catch (err) {
       setMemberError(err.message);
     }
@@ -162,20 +192,27 @@ export function GroupDetailPage() {
     try {
       await deleteGroupExpense(groupId, expense.id);
       await refreshFinancials();
+      showToast('Expense deleted');
     } catch (err) {
       setExpenseError(err.message);
     }
   }
 
-  if (loading) return <p>Loading group...</p>;
+  if (loading) return <p className="hint-text">Loading group...</p>;
   if (error) {
     return (
       <div>
         <div className="error-banner">{error}</div>
-        <Link to="/groups">Back to groups</Link>
+        <Link className="back-link" to="/groups">
+          &larr; All groups
+        </Link>
       </div>
     );
   }
+
+  const myBalance = balances.find((b) => String(b.memberId) === String(group.member_id));
+  const myNetPaise = myBalance ? Number(myBalance.netPaise) : 0;
+  const hasFinancialHistory = expenses.length > 0 || settlements.length > 0;
 
   if (view === 'add-expense') {
     return (
@@ -187,6 +224,7 @@ export function GroupDetailPage() {
           onExpenseAdded={async () => {
             await refreshFinancials();
             setView('overview');
+            showToast('Expense added');
           }}
           onBack={() => setView('overview')}
         />
@@ -206,6 +244,7 @@ export function GroupDetailPage() {
             await refreshFinancials();
             setEditingExpense(null);
             setView('overview');
+            showToast('Expense updated');
           }}
           onBack={() => {
             setEditingExpense(null);
@@ -239,6 +278,7 @@ export function GroupDetailPage() {
           onSettled={async () => {
             await refreshFinancials();
             setView('overview');
+            showToast('Settlement recorded');
           }}
         />
         <button
@@ -255,94 +295,164 @@ export function GroupDetailPage() {
 
   return (
     <div>
-      <p style={{ marginBottom: '0.5rem' }}>
-        <Link to="/groups" style={{ color: 'var(--muted)', textDecoration: 'none' }}>
-          &larr; All groups
-        </Link>
-      </p>
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`toast ${toast.type === 'error' ? 'toast-error' : 'toast-success'}`}
+        >
+          {toast.message}
+        </div>
+      )}
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', marginBottom: '1rem' }}>
+      <Link className="back-link" to="/groups">
+        &larr; All groups
+      </Link>
+
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          gap: '0.75rem',
+          marginBottom: '1rem',
+        }}
+      >
         <div style={{ minWidth: 0, flex: 1 }}>
-          <h1 style={{ margin: '0 0 0.25rem', wordBreak: 'break-word' }}>{group.name}</h1>
-          <div style={{ color: 'var(--muted)', fontSize: '0.9rem' }}>
-            {members.map((m) => m.display_name).join(' · ')}
+          <h1 style={{ margin: '0 0 0.35rem', wordBreak: 'break-word' }}>{group.name}</h1>
+
+          <div className="avatar-dots" style={{ alignItems: 'center', flexWrap: 'wrap', gap: '0.35rem' }}>
+            {members.map((m) => (
+              <span
+                key={m.id}
+                className="chip"
+                style={{ padding: '0.15rem 0.55rem', fontSize: '0.82rem' }}
+              >
+                <span className="avatar-dot" style={{ width: '18px', height: '18px', fontSize: '0.68rem' }}>
+                  {m.display_name.charAt(0).toUpperCase()}
+                </span>
+                {m.display_name}
+              </span>
+            ))}
+          </div>
+
+          <div style={{ marginTop: '0.5rem', fontSize: '0.95rem', fontWeight: 600 }}>
+            {myNetPaise > 0 ? (
+              <span style={{ color: 'var(--success)' }}>
+                You are owed <MoneyDisplay paise={myNetPaise} />
+              </span>
+            ) : myNetPaise < 0 ? (
+              <span style={{ color: 'var(--danger)' }}>
+                You owe <MoneyDisplay paise={Math.abs(myNetPaise)} />
+              </span>
+            ) : hasFinancialHistory ? (
+              <span className="hint-text">You are settled up</span>
+            ) : (
+              <span className="hint-text">No expenses recorded yet</span>
+            )}
           </div>
         </div>
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'stretch',
-            gap: '0.4rem',
-            minWidth: '120px',
-          }}
-        >
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexShrink: 0 }}>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            style={{ width: '100%', textAlign: 'center' }}
             onClick={() => setShowMembers((v) => !v)}
           >
             {showMembers ? 'Hide members' : 'Members'}
           </button>
+
           {group.role === 'admin' && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              style={{
-                width: '100%',
-                textAlign: 'center',
-                color: 'var(--danger)',
-                borderColor: '#fecaca',
-              }}
-              onClick={() => {
-                setShowDelete((v) => !v);
-                setConfirmDeleteName('');
-                setDeleteError('');
-              }}
-            >
-              {showDelete ? 'Cancel' : 'Delete'}
-            </button>
+            <div className="profile-menu" ref={moreMenuRef}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm icon-btn"
+                aria-label="Group options"
+                aria-expanded={moreMenuOpen}
+                onClick={() => setMoreMenuOpen((o) => !o)}
+              >
+                <span aria-hidden="true">&#8943;</span>
+              </button>
+              {moreMenuOpen && (
+                <div className="profile-dropdown">
+                  <button
+                    type="button"
+                    className="dropdown-item danger"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setConfirmDeleteName('');
+                      setDeleteError('');
+                      setShowDeleteModal(true);
+                    }}
+                  >
+                    Delete group...
+                  </button>
+                </div>
+              )}
+            </div>
           )}
         </div>
       </div>
 
-      {showDelete && group.role === 'admin' && (
-        <section className="card" style={{ borderColor: '#fecaca' }}>
-          <h3 style={{ marginTop: 0, color: 'var(--danger)' }}>Delete group permanently</h3>
-          <p style={{ fontSize: '0.9rem', color: 'var(--muted)', marginTop: 0 }}>
-            This permanently deletes the group and all its expenses, settlements, and ledger
-            history. This cannot be undone, and is only allowed when all balances are zero.
-          </p>
-          {deleteError && <div className="error-banner">{deleteError}</div>}
-          <form onSubmit={handleDeleteGroup}>
-            <div className="form-group">
-              <label htmlFor="confirm-delete-group">
-                Type <strong>{group.name}</strong> to confirm
-              </label>
-              <input
-                id="confirm-delete-group"
-                type="text"
-                value={confirmDeleteName}
-                onChange={(e) => setConfirmDeleteName(e.target.value)}
-                placeholder={group.name}
-              />
-            </div>
-            <button
-              type="submit"
-              className="btn"
-              disabled={deleting || confirmDeleteName.trim() !== group.name}
-              style={{
-                width: '100%',
-                background: 'var(--danger)',
-                color: '#fff',
-                opacity: deleting || confirmDeleteName.trim() !== group.name ? 0.5 : 1,
-              }}
-            >
-              {deleting ? 'Deleting...' : 'Delete group permanently'}
-            </button>
-          </form>
-        </section>
+      {showDeleteModal && group.role === 'admin' && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-group-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deleting) setShowDeleteModal(false);
+          }}
+        >
+          <div className="modal-card">
+            <h2 id="delete-group-title" style={{ marginTop: 0, color: 'var(--danger)' }}>
+              Delete group permanently
+            </h2>
+            <p className="hint-text" style={{ marginBottom: '1rem' }}>
+              This permanently deletes the group and all its expenses, settlements, and ledger
+              history. This cannot be undone, and is only allowed when all balances are zero.
+            </p>
+            {deleteError && <div className="error-banner">{deleteError}</div>}
+            <form onSubmit={handleDeleteGroup}>
+              <div className="form-group">
+                <label htmlFor="confirm-delete-group">
+                  Type <strong>{group.name}</strong> to confirm
+                </label>
+                <input
+                  id="confirm-delete-group"
+                  type="text"
+                  autoFocus
+                  value={confirmDeleteName}
+                  onChange={(e) => setConfirmDeleteName(e.target.value)}
+                  placeholder={group.name}
+                />
+              </div>
+              <div style={{ display: 'grid', gap: '0.5rem' }}>
+                <button
+                  type="submit"
+                  className="btn"
+                  disabled={deleting || confirmDeleteName.trim() !== group.name}
+                  style={{
+                    width: '100%',
+                    background: 'var(--danger)',
+                    color: '#fff',
+                    opacity: deleting || confirmDeleteName.trim() !== group.name ? 0.5 : 1,
+                  }}
+                >
+                  {deleting ? 'Deleting...' : 'Delete group permanently'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={deleting}
+                  onClick={() => setShowDeleteModal(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {showMembers && (
@@ -354,7 +464,7 @@ export function GroupDetailPage() {
               <div key={m.id} className="row-item">
                 <div>
                   <strong>{m.display_name}</strong>{' '}
-                  <span style={{ color: 'var(--muted)', fontSize: '0.88rem' }}>
+                  <span className="hint-text" style={{ fontSize: '0.88rem' }}>
                     ({m.email ? m.email : 'no account yet'}) — {m.role}
                   </span>
                 </div>
@@ -383,9 +493,12 @@ export function GroupDetailPage() {
                   onChange={(e) => setMemberName(e.target.value)}
                   style={{
                     flex: '1 1 150px',
+                    minWidth: 0,
                     padding: '0.6rem 0.75rem',
                     border: '1px solid var(--border)',
                     borderRadius: '8px',
+                    background: 'var(--surface)',
+                    color: 'var(--text)',
                   }}
                 />
                 <input
@@ -395,9 +508,12 @@ export function GroupDetailPage() {
                   onChange={(e) => setMemberEmail(e.target.value)}
                   style={{
                     flex: '1 1 180px',
+                    minWidth: 0,
                     padding: '0.6rem 0.75rem',
                     border: '1px solid var(--border)',
                     borderRadius: '8px',
+                    background: 'var(--surface)',
+                    color: 'var(--text)',
                   }}
                 />
                 <button
@@ -438,56 +554,68 @@ export function GroupDetailPage() {
         />
       </section>
 
-      <section className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-          <h3 style={{ margin: 0 }}>How to Settle Up</h3>
-          {members.length >= 2 && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setView('settle')}
-            >
-              Custom settle
-            </button>
-          )}
-        </div>
-
-        {transfers.length === 0 ? (
-          <p style={{ color: 'var(--muted)', margin: '0.5rem 0' }}>All settled up!</p>
-        ) : (
-          <div>
-            {transfers.map((t, idx) => (
-              <div key={`${t.fromMemberId}-${t.toMemberId}`} className="row-item">
-                <span>
-                  {t.fromName} &rarr; {t.toName}
-                </span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                  <strong>
-                    <MoneyDisplay paise={t.amountPaise} />
-                  </strong>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={settlingIdx === idx}
-                    onClick={() => handleQuickSettle(t, idx)}
-                  >
-                    {settlingIdx === idx ? 'Settling...' : 'Settle'}
-                  </button>
-                </div>
-              </div>
-            ))}
+      {hasFinancialHistory && (
+        <section className="card">
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '0.5rem',
+              gap: '0.5rem',
+            }}
+          >
+            <h3 style={{ margin: 0 }}>How to Settle Up</h3>
+            {members.length >= 2 && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setView('settle')}
+              >
+                Custom settle
+              </button>
+            )}
           </div>
-        )}
 
-        <button
-          type="button"
-          className="btn btn-secondary"
-          style={{ width: '100%', marginTop: '0.75rem' }}
-          onClick={() => setView('details')}
-        >
-          See details
-        </button>
-      </section>
+          {transfers.length === 0 ? (
+            <p className="hint-text" style={{ margin: '0.5rem 0' }}>
+              All settled up!
+            </p>
+          ) : (
+            <div>
+              {transfers.map((t, idx) => (
+                <div key={`${t.fromMemberId}-${t.toMemberId}`} className="row-item">
+                  <span>
+                    {t.fromName} &rarr; {t.toName}
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <strong>
+                      <MoneyDisplay paise={t.amountPaise} />
+                    </strong>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={settlingIdx === idx}
+                      onClick={() => handleQuickSettle(t, idx)}
+                    >
+                      {settlingIdx === idx ? 'Settling...' : 'Settle'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ width: '100%', marginTop: '0.75rem' }}
+            onClick={() => setView('details')}
+          >
+            See details
+          </button>
+        </section>
+      )}
 
       {settlements.length > 0 && (
         <section className="card">

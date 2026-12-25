@@ -83,6 +83,16 @@ export function AddExpenseForm({
     );
   }
 
+  const allSelected = members.length > 0 && selectedIds.length === members.length;
+
+  function handleSelectAllToggle() {
+    if (allSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(members.map((m) => String(m.id)));
+    }
+  }
+
   const totalPaise = rupeesToPaise(amountRupees);
   const exactSplits = members.map((m) => ({
     memberId: String(m.id),
@@ -91,10 +101,20 @@ export function AddExpenseForm({
   const exactSumPaise = exactSplits.reduce((acc, s) => acc + s.sharePaise, 0);
   const exactDiffPaise = (totalPaise ?? 0) - exactSumPaise;
 
-  const canSave =
-    !submitting &&
-    Boolean(totalPaise) &&
-    (splitMode === 'equal' ? selectedIds.length > 0 : exactDiffPaise === 0);
+  let disabledReason = '';
+  if (!description.trim()) {
+    disabledReason = 'Enter an item name';
+  } else if (!totalPaise) {
+    disabledReason = 'Enter a valid amount';
+  } else if (splitMode === 'equal' && selectedIds.length === 0) {
+    disabledReason = 'Select at least one person';
+  } else if (splitMode === 'exact' && exactDiffPaise > 0) {
+    disabledReason = `Assign ${formatRupees(exactDiffPaise)} more to match total`;
+  } else if (splitMode === 'exact' && exactDiffPaise < 0) {
+    disabledReason = `Reduce splits by ${formatRupees(Math.abs(exactDiffPaise))}`;
+  }
+
+  const canSave = !submitting && !disabledReason;
 
   function handleFillEqualInExact() {
     if (!totalPaise || members.length === 0) return;
@@ -113,27 +133,13 @@ export function AddExpenseForm({
     e.preventDefault();
     setError('');
 
-    if (!totalPaise) {
-      setError('Enter a valid positive amount');
+    if (disabledReason) {
+      setError(disabledReason);
       return;
     }
 
-    let splits;
-    if (splitMode === 'equal') {
-      if (selectedIds.length === 0) {
-        setError('Select at least one member to split with');
-        return;
-      }
-      splits = splitEqually(totalPaise, selectedIds);
-    } else {
-      splits = exactSplits;
-      if (exactSumPaise !== totalPaise) {
-        setError(
-          `Exact splits (${formatRupees(exactSumPaise)}) must add up to ${formatRupees(totalPaise)}`
-        );
-        return;
-      }
-    }
+    const splits =
+      splitMode === 'equal' ? splitEqually(totalPaise, selectedIds) : exactSplits;
 
     setSubmitting(true);
     try {
@@ -161,20 +167,24 @@ export function AddExpenseForm({
   return (
     <form onSubmit={handleSubmit}>
       <h2 style={{ marginTop: 0 }}>{isEditing ? 'Edit expense' : 'Add expense'}</h2>
-      <div className="tabs">
+      <div className="tabs" role="tablist" aria-label="Split method">
         <button
           type="button"
+          role="tab"
+          aria-selected={splitMode === 'equal'}
           className={`tab-btn ${splitMode === 'equal' ? 'active' : ''}`}
           onClick={() => setSplitMode('equal')}
         >
-          Simple Input
+          Equally
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={splitMode === 'exact'}
           className={`tab-btn ${splitMode === 'exact' ? 'active' : ''}`}
           onClick={() => setSplitMode('exact')}
         >
-          Exact Amounts
+          Exact amounts
         </button>
       </div>
 
@@ -208,31 +218,53 @@ export function AddExpenseForm({
       </div>
 
       <div className="form-group">
-        <label htmlFor="exp-amount">Amount (₹)</label>
-        <input
-          id="exp-amount"
-          type="number"
-          step="0.01"
-          min="0.01"
-          required
-          placeholder="0.00"
-          value={amountRupees}
-          onChange={(e) => setAmountRupees(e.target.value)}
-        />
+        <label htmlFor="exp-amount">Amount</label>
+        <div className="amount-input-wrap">
+          <span className="amount-prefix" aria-hidden="true">
+            ₹
+          </span>
+          <input
+            id="exp-amount"
+            type="number"
+            inputMode="decimal"
+            step="0.01"
+            min="0.01"
+            required
+            placeholder="0.00"
+            value={amountRupees}
+            onChange={(e) => setAmountRupees(e.target.value)}
+          />
+        </div>
       </div>
 
       {splitMode === 'equal' ? (
         <div className="form-group">
-          <label>For</label>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.5rem' }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '0.4rem',
+            }}
+          >
+            <label style={{ margin: 0 }}>Split between</label>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleSelectAllToggle}
+            >
+              {allSelected ? 'Deselect all' : 'Select all'}
+            </button>
+          </div>
+          <div className="check-grid">
             {members.map((m) => (
-              <label key={m.id} style={{ fontWeight: 400, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <label key={m.id} className="check-option">
                 <input
                   type="checkbox"
                   checked={selectedIds.includes(String(m.id))}
                   onChange={() => toggleMember(String(m.id))}
                 />
-                {m.display_name}
+                <span>{m.display_name}</span>
               </label>
             ))}
           </div>
@@ -261,20 +293,31 @@ export function AddExpenseForm({
             {members.map((m) => (
               <div
                 key={m.id}
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.75rem',
+                }}
               >
                 <span>{m.display_name}</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder="0.00"
-                  value={exactRupees[m.id] ?? ''}
-                  onChange={(e) =>
-                    setExactRupees((prev) => ({ ...prev, [m.id]: e.target.value }))
-                  }
-                  style={{ width: '120px' }}
-                />
+                <div className="amount-input-wrap" style={{ width: '145px', flexShrink: 0 }}>
+                  <span className="amount-prefix" aria-hidden="true">
+                    ₹
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min="0"
+                    placeholder="0.00"
+                    aria-label={`Amount for ${m.display_name}`}
+                    value={exactRupees[m.id] ?? ''}
+                    onChange={(e) =>
+                      setExactRupees((prev) => ({ ...prev, [m.id]: e.target.value }))
+                    }
+                  />
+                </div>
               </div>
             ))}
           </div>
@@ -306,6 +349,11 @@ export function AddExpenseForm({
         <button className="btn btn-primary" type="submit" disabled={!canSave}>
           {submitting ? 'Saving...' : isEditing ? 'Save changes' : 'Save'}
         </button>
+        {!submitting && disabledReason && (
+          <p className="hint-text" style={{ textAlign: 'center' }}>
+            {disabledReason}
+          </p>
+        )}
         {onBack && (
           <button type="button" className="btn btn-secondary" onClick={onBack}>
             Back

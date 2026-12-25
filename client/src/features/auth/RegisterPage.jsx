@@ -18,7 +18,7 @@ export function RegisterPage() {
     setSubmitting(true);
     try {
       await register({ name, email, password });
-      navigate('/groups');
+      navigate('/groups', { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {

@@ -39,7 +39,7 @@ export function GoogleSignInButton({ mode = 'register', onError }) {
 
       try {
         await loginWithGoogle({ idToken, mode });
-        navigate('/groups');
+        navigate('/groups', { replace: true });
       } catch (err) {
         if (err.code === 'LINK_ACCOUNT_PASSWORD_REQUIRED') {
           setPendingToken(idToken);
@@ -61,7 +61,7 @@ export function GoogleSignInButton({ mode = 'register', onError }) {
     setLinking(true);
     try {
       await loginWithGoogle({ idToken: pendingToken, password: linkPassword, mode });
-      navigate('/groups');
+      navigate('/groups', { replace: true });
     } catch (err) {
       onError?.(err.message);
     } finally {
