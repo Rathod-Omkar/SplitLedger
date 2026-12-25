@@ -3,10 +3,10 @@ import { useAuth } from '../features/auth/AuthContext.jsx';
 
 function SessionLoadingCard({ wakingUp }) {
   return (
-    <div className="card auth-card" role="status" aria-live="polite">
-      <p style={{ margin: 0, fontWeight: 600 }}>Loading SplitLedger...</p>
+    <div className="loading-center" role="status" aria-live="polite" aria-label="Loading">
+      <div className="spinner" aria-hidden="true" />
       {wakingUp && (
-        <p className="hint-text" style={{ marginTop: '0.5rem' }}>
+        <p className="hint-text" style={{ maxWidth: '340px' }}>
           Waking up the server—our free-tier backend sleeps after inactivity and can take
           20–40 seconds on the first visit. Hang tight!
         </p>
