@@ -58,6 +58,34 @@ export async function listGroupsForUser(userId, db = pool) {
   return rows;
 }
 
+export async function listRecentActivityForUser(userId, limit = 8, db = pool) {
+  const { rows } = await db.query(
+    `SELECT e.id AS expense_id,
+            e.group_id,
+            g.name AS group_name,
+            e.description,
+            e.total_paise,
+            e.paid_by_member_id,
+            payer.display_name AS paid_by_name,
+            my_gm.id AS my_member_id,
+            COALESCE(my_split.share_paise, 0)::bigint AS my_share_paise,
+            e.created_at
+     FROM group_members my_gm
+     JOIN groups g ON g.id = my_gm.group_id
+     JOIN expenses e ON e.group_id = g.id
+     JOIN group_members payer ON payer.id = e.paid_by_member_id
+     LEFT JOIN expense_splits my_split
+       ON my_split.expense_id = e.id AND my_split.member_id = my_gm.id
+     WHERE my_gm.user_id = $1
+       AND my_gm.left_at IS NULL
+       AND e.voided_at IS NULL
+     ORDER BY e.created_at DESC, e.id DESC
+     LIMIT $2`,
+    [userId, limit]
+  );
+  return rows;
+}
+
 export async function findGroupById(groupId, db = pool) {
   const { rows } = await db.query(
     `SELECT id, name, created_by, created_at

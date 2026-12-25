@@ -4,6 +4,10 @@ export function fetchGroups() {
   return apiFetch('/api/groups');
 }
 
+export function fetchRecentActivity() {
+  return apiFetch('/api/groups/activity');
+}
+
 export function createGroup(name) {
   return apiFetch('/api/groups', {
     method: 'POST',

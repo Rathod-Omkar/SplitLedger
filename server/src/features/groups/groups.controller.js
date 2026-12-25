@@ -9,6 +9,15 @@ export async function list(req, res, next) {
   }
 }
 
+export async function activity(req, res, next) {
+  try {
+    const activity = await groupsService.getRecentActivity(req.user.id, req.app.locals.db);
+    res.json({ activity });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function create(req, res, next) {
   try {
     const group = await groupsService.createGroup(

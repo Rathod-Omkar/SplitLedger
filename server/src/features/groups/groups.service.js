@@ -14,6 +14,7 @@ import {
   insertGroupMember,
   listActiveMembers,
   listGroupsForUser,
+  listRecentActivityForUser,
   lockGroupForUpdate,
   memberHasAnyRecords,
   reactivateGroupMember,
@@ -53,6 +54,27 @@ export async function createGroup({ name, userId }, db = pool) {
 
 export async function getUserGroups(userId, db = pool) {
   return listGroupsForUser(userId, db);
+}
+
+export async function getRecentActivity(userId, db = pool) {
+  const rows = await listRecentActivityForUser(userId, 8, db);
+  return rows.map((r) => {
+    const totalPaise = Number(r.total_paise);
+    const mySharePaise = Number(r.my_share_paise);
+    const iPaid = String(r.paid_by_member_id) === String(r.my_member_id);
+    const myNetPaise = iPaid ? totalPaise - mySharePaise : -mySharePaise;
+    return {
+      expenseId: r.expense_id,
+      groupId: r.group_id,
+      groupName: r.group_name,
+      description: r.description,
+      totalPaise,
+      paidByName: r.paid_by_name,
+      iPaid,
+      myNetPaise,
+      createdAt: r.created_at,
+    };
+  });
 }
 
 export async function getGroupDetails({ groupId, userId }, db = pool) {

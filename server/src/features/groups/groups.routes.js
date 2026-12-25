@@ -7,6 +7,7 @@ const router = Router();
 router.use(authMiddleware);
 
 router.get('/', groupsController.list);
+router.get('/activity', groupsController.activity);
 router.post('/', groupsController.create);
 router.get('/:groupId', groupsController.getOne);
 router.delete('/:groupId', groupsController.remove);

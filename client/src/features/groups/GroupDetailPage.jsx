@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MoneyDisplay } from '../../components/MoneyDisplay.jsx';
 import { AddExpenseForm } from '../expenses/AddExpenseForm.jsx';
 import { ExpenseList } from '../expenses/ExpenseList.jsx';
@@ -18,6 +18,7 @@ import { addGroupMember, deleteGroup, fetchGroupDetails, removeGroupMember } fro
 
 export function GroupDetailPage() {
   const { groupId } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [group, setGroup] = useState(null);
   const [members, setMembers] = useState([]);
@@ -112,9 +113,14 @@ export function GroupDetailPage() {
   }
 
   useEffect(() => {
-    setView('overview');
+    const action = searchParams.get('action');
+    if (action === 'add-expense' || action === 'settle') {
+      setView(action);
+    } else {
+      setView('overview');
+    }
     loadAll();
-  }, [groupId]);
+  }, [groupId, searchParams]);
 
   async function handleAddMember(e) {
     e.preventDefault();
