@@ -1,5 +1,4 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { DecorativeBackdrop } from './components/DecorativeBackdrop.jsx';
 import { Navbar } from './components/Navbar.jsx';
 import { ProtectedRoute, PublicOnlyRoute } from './components/ProtectedRoute.jsx';
 import { AuthProvider } from './features/auth/AuthContext.jsx';
@@ -14,7 +13,6 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <div className="app-shell">
-          <DecorativeBackdrop />
           <Navbar />
           <main className="container">
             <Routes>
