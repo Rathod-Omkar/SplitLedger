@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
+import { apiFetch } from '../../api/client.js';
 import {
   fetchCurrentUser,
   googleLoginUser,
@@ -13,12 +14,24 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [wakingUp, setWakingUp] = useState(false);
 
   useEffect(() => {
+    const slowTimer = setTimeout(() => setWakingUp(true), 2000);
+
+    // Ping /api/health immediately to wake sleeping free-tier servers
+    apiFetch('/api/health', { timeoutMs: 25000, retries: 2 }).catch(() => null);
+
     fetchCurrentUser()
       .then((data) => setUser(data.user))
       .catch(() => setUser(null))
-      .finally(() => setLoading(false));
+      .finally(() => {
+        clearTimeout(slowTimer);
+        setWakingUp(false);
+        setLoading(false);
+      });
+
+    return () => clearTimeout(slowTimer);
   }, []);
 
   async function register(credentials) {
@@ -52,7 +65,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, register, login, loginWithGoogle, logout, updateName }}
+      value={{ user, loading, wakingUp, register, login, loginWithGoogle, logout, updateName }}
     >
       {children}
     </AuthContext.Provider>
