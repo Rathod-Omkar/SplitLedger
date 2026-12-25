@@ -169,6 +169,53 @@ body {
   margin: 0 auto;
   padding: 1.25rem 1rem 2.5rem;
   flex: 1;
+  position: relative;
+  z-index: 1;
+}
+
+.navbar {
+  position: relative;
+  z-index: 10;
+}
+
+.bg-decor {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.bg-decor-item {
+  position: absolute;
+  user-select: none;
+  opacity: 0.2;
+  filter: drop-shadow(0 8px 18px rgba(15, 23, 42, 0.08));
+}
+
+[data-theme='dark'] .bg-decor-item {
+  opacity: 0.12;
+}
+
+.bg-decor-left {
+  top: 72px;
+  left: -24px;
+  width: 210px;
+  transform: rotate(-10deg);
+}
+
+.bg-decor-right {
+  top: 84px;
+  right: -24px;
+  width: 210px;
+  transform: rotate(10deg);
+}
+
+.bg-decor-notes {
+  bottom: -18px;
+  right: 24px;
+  width: 260px;
+  transform: rotate(-12deg);
 }
 
 .card {
@@ -532,6 +579,27 @@ body {
 }
 
 @media (max-width: 600px) {
+  .bg-decor-left {
+    width: 115px;
+    top: 64px;
+    left: -28px;
+    opacity: 0.13;
+  }
+
+  .bg-decor-right {
+    width: 115px;
+    top: 70px;
+    right: -28px;
+    opacity: 0.13;
+  }
+
+  .bg-decor-notes {
+    width: 155px;
+    bottom: -12px;
+    right: -12px;
+    opacity: 0.14;
+  }
+
   .navbar {
     padding: 0.65rem 0.85rem;
   }
