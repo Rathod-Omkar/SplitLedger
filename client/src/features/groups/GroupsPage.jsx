@@ -90,7 +90,7 @@ export function GroupsPage() {
         ) : groups.length === 0 ? (
           <p className="hint-text">No groups yet. Tap &ldquo;+ New group&rdquo; to start.</p>
         ) : (
-          <div>
+          <div className="group-list">
             {groups.map((g) => {
               const net = Number(g.net_paise || 0);
               const balanceText =
@@ -110,8 +110,7 @@ export function GroupsPage() {
                 <Link
                   key={g.id}
                   to={`/groups/${g.id}`}
-                  className="row-item"
-                  style={{ textDecoration: 'none', color: 'inherit' }}
+                  className="group-row"
                 >
                   <div>
                     <strong style={{ display: 'block' }}>{g.name}</strong>

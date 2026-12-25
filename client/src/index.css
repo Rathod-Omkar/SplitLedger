@@ -450,6 +450,31 @@ body {
   border-bottom: none;
 }
 
+.group-list {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.group-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.group-row:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
 .avatar-dots {
   display: flex;
   gap: 0.25rem;
